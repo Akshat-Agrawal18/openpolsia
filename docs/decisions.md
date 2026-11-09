@@ -1,0 +1,150 @@
+# Decision log
+
+Newest first. Each decision records the context, the choice, and what it costs.
+If a decision is reversed, add a new entry rather than editing history.
+
+---
+
+## D-013 - X posting is a money action, so it goes through the approval queue
+
+**Context.** As of the researched docs, X is pay-per-use: roughly $0.015 per
+text post and $0.20 per post containing a URL, with no free tier. Posting is
+therefore spending, even though it looks like marketing.
+**Decision.** `social.post` for X declares `cost: money` with the per-post
+estimate; the guard files an approval before anything is sent. LinkedIn and
+Instagram publish at no API cost and are gated only by their connection state.
+**Cost.** X requires a human approval per post (or per approved batch) unless
+the operator accepts a delegated budget later. That friction is correct given
+the hard rule.
+
+## D-014 - Model ids follow the current DeepSeek lineup
+
+**Context.** Current DeepSeek docs list `deepseek-flash` and `deepseek-v4-pro`;
+`deepseek-chat`/`deepseek-reasoner` are not listed and are unusable as defaults.
+**Decision.** Default `LLM_MODEL=deepseek-flash`; `LLM_MODEL_STRATEGY` is
+configurable so the operator can spend more on the CEO/Analyst if they want.
+DeepSeek is pay-as-you-go with no free tier; a 402 is surfaced as a clear,
+non-retryable error rather than a silent loop.
+**Cost.** Inference is the operator's configured backend spend, not an
+agent-initiated purchase, so it is not routed through the money gate; that
+assumption is stated in the README and settings.
+
+---
+
+## D-012 - Instagram is documented-blocked for a local-only app
+
+**Context.** Instagram content publishing requires a publicly reachable image
+URL. A laptop on a home network cannot host one without a tunnel or paid host.
+**Decision.** Implement the client and the posting flow behind a
+`publicImageBaseUrl` setting. If unset, the tool returns a structured
+`configuration_required` result and the dashboard explains the constraint.
+Never fake a publish. **Cost.** Instagram is the weakest integration in v1;
+documented as such in the README and dashboard.
+
+## D-011 — OAuth client credentials come from the operator, not a bundled app
+
+**Context.** Shipping one OAuth client id/secret in an open-source repo is a
+secret leak and a rate-limit disaster.
+**Decision.** Each operator creates their own free developer apps. The dashboard
+wizard links to the exact console pages and shows which redirect URI to paste,
+derived from `HOST`/`PORT`. Tokens are stored encrypted in
+`data/secrets/oauth.json`. **Cost.** A 10-minute setup per provider; clearly
+documented in README step 4 and the wizard.
+
+## D-010 — Local static hosting is the default "deploy"
+
+**Context.** The success criterion is a working product site on a free host.
+Real remote deploys need tokens the build environment must not assume.
+**Decision.** The Engineer always produces a self-contained static site under
+`workspace/sites/<slug>/`, served by the app at `/sites/<slug>/` — a genuine
+deployment to a genuine HTTP server, linkable from the dashboard. Remote
+free-tier providers (GitHub Pages, Cloudflare Pages, Netlify) are adapters that
+activate when the operator supplies tokens; paid features route to the money
+gate. **Cost.** "Deployed" means locally until tokens exist; we say so plainly.
+
+## D-009 — Task leases rather than a daemon lock
+
+**Context.** Crashes and restarts must not strand work or duplicate it.
+**Decision.** Tasks are claimed inside `BEGIN IMMEDIATE` with a
+`lease_until` timestamp renewed each agent step. The supervisor requeues expired
+leases on every tick, so recovery needs no signal handlers. **Cost.** A task can
+run twice if a step exceeds the lease; side effects are protected by the action
+ledger's dedupe keys.
+
+## D-008 — Spending is not a tool that can execute
+
+**Context.** Prompt-level instructions ("do not spend money") are not a safety
+gate; models drift.
+**Decision.** Tools whose declaration carries `cost: money` are routed through
+`SpendGuard`, which either returns an `approval_required` result or, with a
+single-use token bound to an approved request, permits exactly one execution.
+`ALLOW_SPEND` does not bypass the hard limit. **Cost.** Agents cannot "just
+try" a paid API tier; they spend a step waiting for a human.
+
+## D-007 — Encrypt the token store, do not rely on file permissions alone
+
+**Context.** Windows ACLs are not reliably configured by a Node app, and the
+repo may be copied.
+**Decision.** OAuth tokens are AES-256-GCM encrypted with a key generated at
+first run into `data/secrets/key` (gitignored). The dashboard never returns
+token material. **Cost.** Losing `data/secrets/key` means re-running the OAuth
+wizard; stated in README troubleshooting.
+
+## D-006 — One process, in-process agents, semaphore concurrency
+
+**Context.** "Max 2 agents, never freeze the laptop." Per-agent OS processes
+cost ~40-80 MB each and complicate supervision on Windows.
+**Decision.** Agents are async functions in the orchestrator process; LLM work is
+I/O-bound. Real OS child processes are used only for shell/build work, capped at
+one at a time, killed on timeout, spawned at below-normal priority. Heap is
+capped at the computed budget. **Cost.** A blocking bug inside a tool affects
+the whole app; therefore tools have hard timeouts and bounded I/O.
+
+## D-005 — Zero runtime dependencies
+
+**Context.** The laptop, RAM cap and the need to run with one command on
+Windows. Better-sqlite3 and PnP need native toolchains; frameworks add RSS.
+**Decision.** `node:sqlite`, `node:http`, global `fetch`, `node:test`, and
+Node's native TypeScript type stripping (no build step). package.json has empty
+dependencies. **Cost.** Experimental `node:sqlite` warning on stderr; no ORM;
+we hand-write small, reviewed SQL.
+
+## D-004 — DeepSeek via its OpenAI-compatible API, configurable base URL
+
+**Context.** The harness (DSH) runs DeepSeek, but OpenPolsia must be a
+standalone, reproducible app.
+**Decision.** Default `LLM_BASE_URL=https://api.deepseek.com` with
+`DEEPSEEK_API_KEY` from `.env`; any OpenAI-compatible gateway (including a
+local one) can be substituted by changing the URL. A deterministic MockProvider
+serves tests and offline demos. **Cost.** The operator must supply a key; there
+is no hidden fallback that pretends to think.
+
+## D-003 — Build on rea's primitives, not on its product surface
+
+**Context.** rea (MIT) is a reverse-engineering MCP/CLI server: strong
+infrastructure (node:sqlite provider, owned-process supervision, bounded output,
+error contracts, layering) and no product layer (no agent loop, queue,
+approvals, dashboard, OAuth).
+**Decision.** Keep `rea-base/` as the upstream reference (not committed; see
+D-002). Adapt the genuinely reusable primitives into `vendor/rea/` with MIT
+attribution, and follow its architectural discipline. Build the business layer
+ourselves. **Cost.** ~15% of the codebase is adapted rather than imported; the
+alternative was pulling a 1000-package build into a RAM-capped laptop app.
+
+## D-002 — rea-base is vendored-outside-git, referenced by script
+
+**Context.** The clone is ~8k files with native binaries and symlinked
+node_modules; committing it bloats the repo and breaks Windows clones.
+**Decision.** `rea-base/` is gitignored; `scripts/bootstrap-rea.mjs` clones it
+when someone wants to inspect or update the base. The app does not need it at
+runtime. **Cost.** Reviewers must run one optional script to see the upstream;
+the analysis doc and vendor attribution make the lineage auditable.
+
+## D-001 — Approval policy for the build process
+
+**Context.** The operator set the harness to "never ask for approval" and
+instructed: do not ask questions unless blocked.
+**Decision.** Make reasonable choices, record them here, mark anything
+unfinished as TODO, and never simulate a capability that is not implemented.
+**Cost.** Some product choices (naming, visual style, default cadences) are
+mine; each is easy to change in one place.

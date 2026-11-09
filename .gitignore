@@ -1,0 +1,33 @@
+# Dependencies (OpenPolsia has zero runtime deps; kept for tooling)
+node_modules/
+
+# Secrets and credentials -- never commit
+.env
+.env.local
+.env.*.local
+data/
+workspace/
+logs/
+*.log
+
+# Runtime state
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+.polsia/
+data/secrets/
+
+# Vendored upstream reference clone (re-downloadable, see docs/decisions.md)
+rea-base/
+
+# Build / tooling artifacts
+dist/
+coverage/
+.oxlintcache
+*.tsbuildinfo
+.DS_Store
+Thumbs.db
+
+# Screenshots produced by the demo (keep docs/shots/*, ignore ad-hoc captures)
+docs/shots/tmp/

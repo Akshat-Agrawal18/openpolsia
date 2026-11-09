@@ -1,0 +1,257 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { loadConfig } from '../../src/core/config.ts';
+import { createRuntime, type Runtime } from '../../src/runtime.ts';
+import { MockProvider, ScriptedProvider, type ChatResponse } from '../../src/core/llm.ts';
+import { runTask } from '../../src/agents/runner.ts';
+import { startApp } from '../../src/app.ts';
+
+function makeRuntime(provider = new MockProvider()): { runtime: Runtime; root: string } {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'polsia-it-'));
+  const config = loadConfig(root);
+  config.llm.mode = 'mock';
+  config.autonomy.tickMs = 20;
+  config.watchdog.sampleMs = 20;
+  config.autonomy.maxConcurrentAgents = 2;
+  config.watchdog.reserveBytes = 1; // tests must not be throttled by the host's free RAM
+  const runtime = createRuntime({ config, provider });
+  return { runtime, root };
+}
+
+async function drain(runtime: Runtime, maxTicks = 300): Promise<void> {
+  for (let i = 0; i < maxTicks; i++) {
+    await runtime.orchestrator.tick();
+    if (runtime.orchestrator.inFlightCount > 0) {
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      continue;
+    }
+    const counts = runtime.queue.counts();
+    if (counts.queued === 0 && counts.running === 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 15));
+  }
+}
+
+const IDEA = 'A service that turns cardboard boxes into flat-pack furniture kits for students';
+
+test('loop: one idea becomes a plan, goals and specialist tasks', async () => {
+  const { runtime } = makeRuntime();
+  const company = runtime.store.create({ idea: IDEA, name: 'Cardboard Kit Co', mission: IDEA });
+  await drain(runtime);
+
+  const plan = runtime.store.plan(company.id);
+  assert.ok(plan, 'CEO must persist a plan');
+  assert.ok(plan.version >= 1);
+  const goals = runtime.store.goals(company.id);
+  assert.ok(goals.length >= 1, 'plan must create goals');
+  assert.ok(goals[0].target_value !== null, 'goals must carry a measurable target');
+
+  const tasks = runtime.queue.list({ companyId: company.id });
+  const titles = tasks.map((task) => task.title);
+  assert.ok(titles.some((title) => /site/i.test(title)), 'engineer work should be queued: ' + titles.join(', '));
+
+  const events = runtime.events.recent({ companyId: company.id, limit: 200 });
+  assert.ok(events.some((event) => event.type === 'plan.created'));
+  assert.ok(events.some((event) => event.type === 'tasks.created'));
+
+  // The mock agent never asks to spend money, so nothing may appear in the queue.
+  assert.equal(runtime.approvals.pendingCount(), 0);
+  runtime.close();
+});
+
+test('recovery: a task whose lease expired is picked up again after a restart', async () => {
+  const { runtime } = makeRuntime();
+  const company = runtime.store.create({ idea: IDEA, name: 'Recovery Co', mission: IDEA });
+  const task = runtime.queue.enqueue({
+    companyId: company.id,
+    agent: 'ceo',
+    kind: 'plan',
+    title: 'Create the company plan from the idea',
+    description: 'Plan it',
+  });
+  const claimed = runtime.queue.claim(-1);
+  assert.equal(claimed?.id, task.id, 'simulated worker grabbed the task then died');
+
+  await runtime.orchestrator.tick();
+  const after = runtime.queue.get(task.id);
+  assert.ok(after);
+  assert.notEqual(after.status, 'running', 'a stale lease must never stay running');
+  assert.equal(after.attempts, 1);
+  assert.ok(new Date(after.next_run_at).getTime() > Date.now(), 'requeued with a backoff');
+  runtime.close();
+});
+
+function toolCall(name: string, args: Record<string, unknown>): ChatResponse {
+  return {
+    content: null,
+    toolCalls: [{ id: 'call_' + name, name, arguments: JSON.stringify(args) }],
+    usage: { inputTokens: 20, outputTokens: 10 },
+    model: 'scripted',
+    provider: 'mock',
+  };
+}
+
+function final(status: 'done' | 'blocked' | 'needs_approval', summary: string): ChatResponse {
+  return {
+    content: JSON.stringify({ status, summary, details: 'scripted' }),
+    toolCalls: [],
+    usage: { inputTokens: 5, outputTokens: 5 },
+    model: 'scripted',
+    provider: 'mock',
+  };
+}
+
+function runnerDeps(runtime: Runtime, provider: ScriptedProvider) {
+  return {
+    config: runtime.config,
+    db: runtime.db,
+    store: runtime.store,
+    queue: runtime.queue,
+    events: runtime.events,
+    registry: runtime.registry,
+    provider,
+    approvals: runtime.approvals,
+    guard: runtime.guard,
+    signal: new AbortController().signal,
+  };
+}
+
+const SPEND_ARGS = {
+  kind: 'domain',
+  title: 'Register a .com domain',
+  description: 'A short memorable domain',
+  costAmount: 12,
+  costCurrency: 'USD',
+  recurring: true,
+  reason: 'Trust and memorability for the launch',
+  alternatives: 'Free subdomain on the local host, or a free-tier Pages URL',
+};
+
+test('money gate: a spending tool pauses only its own task and files an approval', async () => {
+  const { runtime } = makeRuntime();
+  const company = runtime.store.create({ idea: IDEA, name: 'Spend Co', mission: IDEA });
+
+  const other = runtime.queue.enqueue({
+    companyId: company.id,
+    agent: 'analyst',
+    kind: 'review',
+    title: 'Keep working',
+    description: 'Unrelated work',
+    priority: 10,
+  });
+
+  const task = runtime.queue.enqueue({
+    companyId: company.id,
+    agent: 'engineer',
+    kind: 'buy-domain',
+    title: 'Buy a domain',
+    description: 'Needs money',
+    priority: 50,
+  });
+  const claimed = runtime.queue.claim(60);
+  assert.equal(claimed?.id, task.id);
+
+  const provider = new ScriptedProvider([toolCall('spend.request', SPEND_ARGS)]);
+  const outcome = await runTask(claimed!, runnerDeps(runtime, provider));
+  assert.equal(outcome.status, 'needs_approval');
+
+  const stored = runtime.queue.get(task.id);
+  assert.equal(stored?.status, 'awaiting_approval');
+  assert.ok(stored?.approval_id);
+  assert.equal(runtime.approvals.pendingCount(), 1);
+
+  const pending = runtime.approvals.list('pending')[0];
+  assert.equal(pending.cost_amount, 12);
+  assert.match(pending.alternatives ?? '', /Free subdomain/);
+
+  // Everything else keeps running.
+  assert.equal(runtime.queue.get(other.id)?.status, 'queued');
+  runtime.close();
+});
+
+test('money gate: an operator approval unblocks exactly one execution', async () => {
+  const { runtime } = makeRuntime();
+  const company = runtime.store.create({ idea: IDEA, name: 'Approve Co', mission: IDEA });
+  const task = runtime.queue.enqueue({
+    companyId: company.id,
+    agent: 'engineer',
+    kind: 'buy-domain',
+    title: 'Buy a domain',
+    description: 'Needs money',
+  });
+  const first = runtime.queue.claim(60)!;
+  await runTask(first, runnerDeps(runtime, new ScriptedProvider([toolCall('spend.request', SPEND_ARGS)])));
+
+  const approval = runtime.approvals.list('pending')[0];
+  runtime.approvals.decide(approval.id, 'approved', 'go ahead');
+  runtime.queue.requeueNow(task.id, { resetAttempts: true });
+  const second = runtime.queue.claim(60)!;
+  assert.equal(second.approval_id, approval.id);
+
+  const provider = new ScriptedProvider([toolCall('spend.request', SPEND_ARGS), final('done', 'Domain approved and recorded')]);
+  const outcome = await runTask(second, runnerDeps(runtime, provider));
+  assert.equal(outcome.status, 'done');
+  assert.equal(runtime.queue.get(task.id)?.status, 'done');
+
+  const after = runtime.approvals.get(approval.id);
+  assert.ok(after?.token_used_at, 'the approval must be consumed exactly once');
+
+  // A retry cannot reuse the approval; a new request is required.
+  const third = runtime.queue.enqueue({
+    companyId: company.id,
+    agent: 'engineer',
+    kind: 'buy-domain-2',
+    title: 'Buy another domain',
+    description: 'Needs money again',
+  });
+  const claimed = runtime.queue.claim(60)!;
+  assert.equal(claimed.id, third.id);
+  const reused = await runTask(
+    claimed,
+    runnerDeps(runtime, new ScriptedProvider([toolCall('spend.request', SPEND_ARGS)])),
+  );
+  assert.equal(reused.status, 'needs_approval');
+  assert.equal(runtime.approvals.pendingCount(), 1);
+  runtime.close();
+});
+
+test('http: dashboard state, CSRF enforcement and company creation', async () => {
+  const { runtime } = makeRuntime();
+  const app = await startApp(runtime, { port: 0 });
+  try {
+    let response = await fetch(app.url + '/api/state');
+    assert.equal(response.status, 200);
+    const initial = (await response.json()) as { company: unknown; app: { name: string } };
+    assert.equal(initial.company, null);
+    assert.equal(initial.app.name, 'OpenPolsia');
+
+    response = await fetch(app.url + '/api/company', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ idea: 'A subscription box for beginner plant owners' }),
+    });
+    assert.equal(response.status, 403, 'mutations without a CSRF token are rejected');
+
+    response = await fetch(app.url + '/api/company', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-csrf-token': app.token },
+      body: JSON.stringify({ idea: 'A subscription box for beginner plant owners' }),
+    });
+    assert.equal(response.status, 201);
+
+    response = await fetch(app.url + '/api/state');
+    const state = (await response.json()) as { company: { idea: string } };
+    assert.match(state.company.idea, /subscription box/);
+
+    response = await fetch(app.url + '/');
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    assert.match(html, /OpenPolsia/);
+    assert.match(html, /csrf-token/);
+  } finally {
+    await app.close();
+    runtime.close();
+  }
+});
