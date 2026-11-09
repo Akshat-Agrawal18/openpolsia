@@ -3,6 +3,20 @@
 All notable changes to OpenPolsia. One section per build stage; the project
 follows a stage-gated process (see docs/plan.md).
 
+## 0.7.0 - Free channels and daily budget (2026-11-09)
+
+### Removed
+- X posting (pay-per-post). The `x` provider, client, env keys and money-gated flow are gone.
+
+### Added
+- Facebook Page posting through the Meta app; Instagram now publishes through the Page-linked IG account (fixes the old flow, which used the Facebook user id as the IG id).
+- Bluesky and Telegram channels (free, configured in `.env`).
+- `LLM_DAILY_TOKEN_BUDGET`: persistent per-UTC-day token cap; tasks are parked, not failed.
+
+### Changed
+- Cheaper defaults: 1 concurrent agent, review every 12 h, inbox poll every 15 min, 2048 max output tokens, $20 spend ceiling.
+- Removed the `typecheck` npm script, which pointed to a missing file.
+
 ## Post-Stage 6 - Cost-quiet hours (2026-11-09)
 
 ### Added

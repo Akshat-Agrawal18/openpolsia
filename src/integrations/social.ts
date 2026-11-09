@@ -32,45 +32,6 @@ async function parseJson(response: Response): Promise<any> {
   }
 }
 
-/** X API v2 user-context posting. Pay-per-use, so callers must pass the money gate first. */
-export class XClient {
-  private readonly http: typeof fetch;
-  private readonly tokenProvider: () => Promise<string>;
-
-  constructor(options: ClientOptions) {
-    this.http = options.http;
-    this.tokenProvider = options.tokenProvider;
-  }
-
-  async post(text: string, replyToId?: string | null): Promise<PostResult> {
-    const token = await this.tokenProvider();
-    const body: Record<string, unknown> = { text };
-    if (replyToId) body.reply = { in_reply_to_tweet_id: replyToId };
-    const response = await this.http('https://api.x.com/2/tweets', {
-      method: 'POST',
-      headers: {
-        authorization: 'Bearer ' + token,
-        'content-type': 'application/json',
-        accept: 'application/json',
-      },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(20_000),
-    });
-    const payload = await parseJson(response);
-    if (!response.ok) {
-      const detail = payload.detail ?? payload.title ?? JSON.stringify(payload).slice(0, 300);
-      const duplicate = /duplicate/i.test(String(detail));
-      throw new SocialError('X rejected the post (' + response.status + '): ' + detail, {
-        status: response.status,
-        detail,
-        terminal: duplicate || response.status === 403,
-      });
-    }
-    const id = String(payload.data?.id ?? '');
-    return { platform: 'x', id, url: id ? 'https://x.com/i/web/status/' + id : null };
-  }
-}
-
 /** LinkedIn member posting via the current Posts API. */
 export class LinkedInClient {
   private readonly http: typeof fetch;

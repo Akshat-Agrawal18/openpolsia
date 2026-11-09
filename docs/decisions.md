@@ -5,6 +5,14 @@ If a decision is reversed, add a new entry rather than editing history.
 
 ---
 
+## D-019 — Drop X; post only on free channels; cap daily tokens
+
+**Context.** The operator asked to remove X and keep running costs minimal.
+**Choice.** Removed X entirely. Added Facebook Page, Bluesky and Telegram, all free. Added a persistent daily token budget that parks work instead of failing it.
+**Cost.** No reach on X. Bluesky and Telegram credentials live in `.env` (not the encrypted token store) because they are static keys, not OAuth tokens.
+
+---
+
 ## D-018 - Cost-quiet hours are enforced in code, not by hoping
 
 **Context.** The operator forbids DeepSeek requests between 00:30-04:30 and

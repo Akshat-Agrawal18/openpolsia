@@ -250,16 +250,16 @@ export async function startApp(
       const body = action === 'connect' ? {} : await readJson(req);
       try {
         if (action === 'connect') {
-          const { url } = runtime.integrations.start(id as 'google' | 'x' | 'linkedin' | 'meta');
+          const { url } = runtime.integrations.start(id as 'google' | 'linkedin' | 'meta');
           sendJson(res, 200, { url });
           return;
         }
         if (action === 'disconnect') {
-          runtime.integrations.disconnect(id as 'google' | 'x' | 'linkedin' | 'meta');
+          runtime.integrations.disconnect(id as 'google' | 'linkedin' | 'meta');
           sendJson(res, 200, { integrations: runtime.integrations.statuses() });
           return;
         }
-        const status = await runtime.integrations.complete(id as 'google' | 'x' | 'linkedin' | 'meta', {
+        const status = await runtime.integrations.complete(id as 'google' | 'linkedin' | 'meta', {
           code: typeof body.code === 'string' ? body.code : undefined,
           state: typeof body.state === 'string' ? body.state : undefined,
           redirectUrl: typeof body.redirectUrl === 'string' ? body.redirectUrl : undefined,
@@ -274,7 +274,7 @@ export async function startApp(
 
     const callbackMatch = pathname.match(/^\/oauth\/([a-z]+)\/callback$/);
     if (method === 'GET' && callbackMatch) {
-      const id = callbackMatch[1] as 'google' | 'x' | 'linkedin' | 'meta';
+      const id = callbackMatch[1] as 'google' | 'linkedin' | 'meta';
       try {
         const status = await runtime.integrations.complete(id, {
           code: url.searchParams.get('code') ?? undefined,

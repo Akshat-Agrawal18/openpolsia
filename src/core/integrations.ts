@@ -89,11 +89,9 @@ export class IntegrationManager {
       missing.push(
         definition.id === 'google'
           ? 'GOOGLE_CLIENT_ID'
-          : definition.id === 'x'
-            ? 'X_CLIENT_ID'
-            : definition.id === 'linkedin'
-              ? 'LINKEDIN_CLIENT_ID'
-              : 'META_APP_ID',
+          : definition.id === 'linkedin'
+            ? 'LINKEDIN_CLIENT_ID'
+            : 'META_APP_ID',
       );
     }
     if (definition.requiresSecret && !definition.clientSecret(this.config)) {

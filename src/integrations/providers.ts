@@ -1,6 +1,6 @@
 import type { AppConfig } from '../core/config.ts';
 
-export type ProviderId = 'google' | 'x' | 'linkedin' | 'meta';
+export type ProviderId = 'google' | 'linkedin' | 'meta';
 
 export interface ProviderAccount {
   account: string;
@@ -65,42 +65,6 @@ export const PROVIDERS: Record<ProviderId, ProviderDefinition> = {
     },
   },
 
-  x: {
-    id: 'x',
-    label: 'X (Twitter)',
-    authorizeUrl: 'https://x.com/i/oauth2/authorize',
-    tokenUrl: 'https://api.x.com/2/oauth2/token',
-    scopes: ['tweet.read', 'tweet.write', 'users.read', 'offline.access'],
-    usePkce: true,
-    requiresSecret: false,
-    redirectMode: 'loopback',
-    docsUrl: 'https://developer.x.com/en/portal/dashboard',
-    setupSteps: [
-      'Create an app in the X developer portal with OAuth 2.0 enabled.',
-      'Set the app type to a public client (PKCE) and add the redirect URI shown below.',
-      'Copy the client id into .env. A client secret is optional.',
-      'Connect below and authorise posting on your account.',
-    ],
-    caveats: [
-      'Posting on X is pay-per-use (no free posting tier). OpenPolsia therefore routes X posts through the money gate: each post is an approval request with its estimated cost.',
-      'Quote posts require Enterprise access and are not implemented.',
-    ],
-    clientId: (config) => config.integrations.x.clientId,
-    clientSecret: (config) => config.integrations.x.clientSecret,
-    async fetchAccount(accessToken, http) {
-      const response = await http('https://api.x.com/2/users/me', {
-        headers: tokenHeaders(accessToken),
-        signal: AbortSignal.timeout(15_000),
-      });
-      if (!response.ok) return { account: 'x-account', externalId: null };
-      const data = (await response.json()) as { data?: { id?: string; username?: string } };
-      return {
-        account: data.data?.username ? '@' + data.data.username : 'x-account',
-        externalId: data.data?.id ?? null,
-      };
-    },
-  },
-
   linkedin: {
     id: 'linkedin',
     label: 'LinkedIn',
@@ -139,37 +103,44 @@ export const PROVIDERS: Record<ProviderId, ProviderDefinition> = {
 
   meta: {
     id: 'meta',
-    label: 'Instagram (Meta)',
+    label: 'Facebook Page + Instagram (Meta)',
     authorizeUrl: 'https://www.facebook.com/dialog/oauth',
     tokenUrl: 'https://graph.facebook.com/oauth/access_token',
-    scopes: ['instagram_basic', 'instagram_content_publish', 'pages_show_list', 'pages_read_engagement'],
+    scopes: [
+      'pages_show_list',
+      'pages_read_engagement',
+      'pages_manage_posts',
+      'instagram_basic',
+      'instagram_content_publish',
+    ],
     usePkce: false,
     requiresSecret: true,
     redirectMode: 'loopback',
     docsUrl: 'https://developers.facebook.com/apps/',
     setupSteps: [
-      'Create a Meta app with the Instagram product and add your Instagram Business/Creator account as a tester.',
+      'Create a Facebook Page for the company (free), and optionally link an Instagram Business/Creator account to it.',
+      'Create a Meta app (type Business) at developers.facebook.com and add the "Facebook Login for Business" and Instagram products.',
       'Copy the app id and secret into .env.',
-      'Connect below and grant the Instagram permissions.',
+      'Connect below and select the company Page (and its Instagram account) when Meta asks.',
       'Publishing images also needs a public image URL: deploy the product site somewhere public first.',
     ],
     caveats: [
-      'Publishing requires an Instagram professional account; carousels and reels need extra work.',
+      'Facebook Page posts are free. While the app is in Development mode only app admins/testers can authorise it, which is fine for your own Page.',
+      'Publishing to Instagram requires a professional account linked to the Page; carousels and reels are not implemented.',
       'Instagram cannot upload image bytes: it fetches a public URL, so a local-only site is not enough.',
     ],
     clientId: (config) => config.integrations.meta.appId,
     clientSecret: (config) => config.integrations.meta.appSecret,
     async fetchAccount(accessToken, http, config) {
+      // The external id is the first managed Page; posting resolves its Page token at send time.
       const response = await http(
-        'https://graph.facebook.com/' + config.integrations.meta.graphVersion + '/me?fields=id,username,name',
+        'https://graph.facebook.com/' + config.integrations.meta.graphVersion + '/me/accounts?fields=id,name&limit=1',
         { headers: tokenHeaders(accessToken), signal: AbortSignal.timeout(15_000) },
       );
-      if (!response.ok) return { account: 'instagram-account', externalId: null };
-      const data = (await response.json()) as { id?: string; username?: string; name?: string };
-      return {
-        account: data.username ? '@' + data.username : data.name || 'instagram-account',
-        externalId: data.id ?? null,
-      };
+      if (!response.ok) return { account: 'meta-account', externalId: null };
+      const data = (await response.json()) as { data?: Array<{ id?: string; name?: string }> };
+      const page = data.data?.[0];
+      return { account: page?.name ? 'Page: ' + page.name : 'meta-account (no Page found)', externalId: page?.id ?? null };
     },
   },
 };

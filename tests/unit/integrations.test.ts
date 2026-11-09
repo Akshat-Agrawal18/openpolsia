@@ -16,7 +16,8 @@ import {
   refreshAccessToken,
 } from '../../src/integrations/oauth.ts';
 import { GmailClient, buildMimeMessage, toBase64Url } from '../../src/integrations/gmail.ts';
-import { InstagramClient, LinkedInClient, SocialError, XClient } from '../../src/integrations/social.ts';
+import { InstagramClient, LinkedInClient, SocialError } from '../../src/integrations/social.ts';
+import { BlueskyClient, FacebookPageClient, TelegramClient, resolveMetaPage } from '../../src/integrations/channels.ts';
 import { IntegrationManager } from '../../src/core/integrations.ts';
 import { ActionLedger } from '../../src/core/actions.ts';
 import { RateGovernor } from '../../src/core/rateLimit.ts';
@@ -207,19 +208,33 @@ test('gmail: lists, parses and replies through the API shapes', async () => {
   await client.modifyMessage('m1', { removeLabelIds: ['INBOX'] });
 });
 
-test('social: X posts and treats duplicate/403 responses as terminal', async () => {
-  const ok = fakeFetch(() => ({ body: { data: { id: '12345', text: 'hi' } } }));
-  const client = new XClient({ http: ok.fn, tokenProvider: async () => 'token' });
-  const result = await client.post('hello world');
-  assert.equal(result.id, '12345');
-  assert.equal(result.url, 'https://x.com/i/web/status/12345');
-
-  const denied = fakeFetch(() => ({ status: 403, body: { detail: 'You are not allowed to create a Tweet with duplicate content.' } }));
-  const failing = new XClient({ http: denied.fn, tokenProvider: async () => 'token' });
-  await assert.rejects(
-    () => failing.post('same text'),
-    (error: unknown) => error instanceof SocialError && error.terminal === true,
+test('social: facebook page, bluesky and telegram post through their free APIs', async () => {
+  const meta = fakeFetch((url) =>
+    url.includes('/feed')
+      ? { body: { id: '111_222' } }
+      : { body: { access_token: 'page-token', instagram_business_account: { id: 'ig-9' } } },
   );
+  const page = await resolveMetaPage(meta.fn, 'v27.0', 'user-token', '111');
+  assert.equal(page.pageToken, 'page-token');
+  assert.equal(page.instagramId, 'ig-9');
+  const fb = await new FacebookPageClient({ http: meta.fn, graphVersion: 'v27.0', pageId: '111', pageToken: page.pageToken }).post('Hello page', 'https://example.com');
+  assert.equal(fb.url, 'https://www.facebook.com/111_222');
+  assert.match(String(meta.calls[1].init.body), /access_token=page-token/);
+  await assert.rejects(() => resolveMetaPage(meta.fn, 'v27.0', 't', null), (e: unknown) => e instanceof SocialError && e.terminal);
+
+  const bsky = fakeFetch((url) =>
+    url.endsWith('createSession')
+      ? { body: { accessJwt: 'jwt', did: 'did:plc:abc' } }
+      : { body: { uri: 'at://did:plc:abc/app.bsky.feed.post/3kxyz' } },
+  );
+  const bs = await new BlueskyClient({ http: bsky.fn, handle: 'co.bsky.social', appPassword: 'app-pass' }).post('Hello sky');
+  assert.equal(bs.url, 'https://bsky.app/profile/co.bsky.social/post/3kxyz');
+  const badLogin = fakeFetch(() => ({ status: 401, body: {} }));
+  await assert.rejects(() => new BlueskyClient({ http: badLogin.fn, handle: 'h', appPassword: 'p' }).post('x'), (e: unknown) => e instanceof SocialError && e.terminal);
+
+  const tg = fakeFetch(() => ({ body: { ok: true, result: { message_id: 42 } } }));
+  const tr = await new TelegramClient({ http: tg.fn, botToken: 'bot', chatId: '@company' }).post('Hello channel');
+  assert.equal(tr.url, 'https://t.me/company/42');
 });
 
 test('social: LinkedIn sends the member URN, version header and reads the post id', async () => {
@@ -318,14 +333,15 @@ test('integration manager: start -> complete stores an encrypted token; refresh 
 test('integration manager: an unconfigured provider explains exactly what is missing', () => {
   const dir = tempDir();
   const config = loadConfig(dir);
-  config.integrations.x.clientId = '';
+  config.integrations.meta.appId = '';
+  config.integrations.meta.appSecret = '';
   const db = openDatabase(path.join(dir, 'db2.sqlite'));
   const tokens = new TokenStore(path.join(dir, 't2.enc'), path.join(dir, 'k2.key'));
   const manager = new IntegrationManager({ config, db, tokens, http: fetch });
-  const status = manager.status('x');
+  const status = manager.status('meta');
   assert.equal(status.configured, false);
-  assert.deepEqual(status.missing, ['X_CLIENT_ID']);
-  assert.throws(() => manager.start('x'), /X_CLIENT_ID/);
+  assert.deepEqual(status.missing, ['META_APP_ID', 'META_APP_SECRET']);
+  assert.throws(() => manager.start('meta'), /META_APP_ID/);
   db.close();
 });
 
@@ -357,7 +373,7 @@ test('rate governor: enforces daily caps and a minimum interval', () => {
   db.close();
 });
 
-test('tools: gmail is blocked without a connection; X posting hits the money gate', async () => {
+test('tools: gmail is blocked without a connection; removed X is refused and free channels post without approval', async () => {
   const dir = tempDir();
   const config = loadConfig(dir);
   config.llm.mode = 'mock';
@@ -389,37 +405,20 @@ test('tools: gmail is blocked without a connection; X posting hits the money gat
   assert.equal(inbox.ok, false);
   assert.match(inbox.summary, /not connected/i);
 
-  // Connect X with a fake token, then attempt a post as the marketer.
-  runtime.tokens.set({
-    provider: 'x',
-    account: '@test',
-    externalId: '1',
-    accessToken: 'tok',
-    refreshToken: null,
-    tokenType: 'Bearer',
-    scopes: ['tweet.write'],
-    expiresAt: null,
-    updatedAt: new Date().toISOString(),
-  });
-  const marketer: ToolContext = { ...base, agent: 'marketer', http: (async () => new Response(JSON.stringify({ data: { id: '999' } }))) as unknown as typeof fetch };
-  const gated = await runtime.registry.invoke('social.post', { platform: 'x', text: 'A short launch note.' }, marketer);
-  assert.equal(gated.ok, false);
-  assert.equal(gated.awaitingApproval, true);
-  const approval = runtime.approvals.list('pending')[0];
-  assert.equal(approval.kind, 'paid_api_tier');
-  assert.equal(approval.cost_amount, 0.015);
-  assert.match(approval.alternatives, /LinkedIn/);
+  // X is gone: the tool refuses it outright and never spends money.
+  const marketer: ToolContext = { ...base, agent: 'marketer' };
+  const refused = await runtime.registry.invoke('social.post', { platform: 'x', text: 'A short launch note.' }, marketer);
+  assert.equal(refused.ok, false);
+  assert.match(refused.summary, /platform must be one of/);
 
-  // Approve and retry with the approval; the post is sent once.
-  runtime.approvals.decide(approval.id, 'approved', 'ok');
-  runtime.queue.markAwaitingApproval('task_i1', approval.id);
-  const approved = await runtime.registry.invoke(
-    'social.post',
-    { platform: 'x', text: 'A short launch note.' },
-    { ...marketer, approvalId: approval.id },
-  );
-  assert.equal(approved.ok, true, approved.summary);
-  assert.match(approved.summary, /Published on x/);
+  // Telegram is configured through .env keys; it posts with no approval because it is free.
+  runtime.config.integrations.telegram.botToken = 'bot';
+  runtime.config.integrations.telegram.chatId = '@integ';
+  const tg: ToolContext = { ...marketer, http: (async () => new Response(JSON.stringify({ ok: true, result: { message_id: 7 } }))) as unknown as typeof fetch };
+  const posted = await runtime.registry.invoke('social.post', { platform: 'telegram', text: 'A short launch note.' }, tg);
+  assert.equal(posted.ok, true, posted.summary);
+  assert.match(posted.summary, /Published on telegram/);
+  assert.equal(runtime.approvals.list('pending').length, 0);
   assert.equal(runtime.ledger.countToday(company.id, 'social.post'), 1);
   runtime.close();
 });

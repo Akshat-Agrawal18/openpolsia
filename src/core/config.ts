@@ -32,6 +32,10 @@ export interface LlmConfig {
   timeoutMs: number;
   /** UTC windows in which no model request may start. */
   quietHours: { enabled: boolean; windows: QuietWindow[]; spec: string };
+  /** Max input+output tokens per UTC day across all agents. 0 disables the cap. */
+  dailyTokenBudget: number;
+  /** Where today's token count is persisted so restarts cannot reset the budget. */
+  usageFile: string;
 }
 
 export interface WatchdogConfig {
@@ -63,7 +67,8 @@ export interface GuardConfig {
 
 export interface IntegrationsConfig {
   google: { clientId: string; clientSecret: string };
-  x: { clientId: string; clientSecret: string };
+  bluesky: { handle: string; appPassword: string };
+  telegram: { botToken: string; chatId: string };
   linkedin: { clientId: string; clientSecret: string; version: string };
   meta: { appId: string; appSecret: string; graphVersion: string };
   netlifyToken: string;
@@ -106,7 +111,8 @@ const DEFAULT_ENV: Record<string, string> = {
   LLM_MODE: 'deepseek',
   LLM_BASE_URL: 'https://api.deepseek.com',
   LLM_MODEL: 'deepseek-flash',
-  LLM_MAX_OUTPUT_TOKENS: '4096',
+  LLM_MAX_OUTPUT_TOKENS: '2048',
+  LLM_DAILY_TOKEN_BUDGET: '1500000',
   LLM_TIMEOUT_MS: '120000',
   LLM_QUIET_HOURS: '00:30-04:30,05:30-10:30',
   HOST: '127.0.0.1',
@@ -117,13 +123,13 @@ const DEFAULT_ENV: Record<string, string> = {
   WATCHDOG_TRIGGER_SAMPLES: '2',
   WATCHDOG_RESUME_SAMPLES: '3',
   WATCHDOG_SAMPLE_MS: '5000',
-  MAX_CONCURRENT_AGENTS: '2',
+  MAX_CONCURRENT_AGENTS: '1',
   MAX_CONCURRENT_BUILDS: '1',
   TICK_MS: '3000',
-  REVIEW_INTERVAL_HOURS: '6',
-  INBOX_POLL_MINUTES: '5',
+  REVIEW_INTERVAL_HOURS: '12',
+  INBOX_POLL_MINUTES: '15',
   MAX_AGENT_STEPS: '8',
-  SPEND_HARD_LIMIT_USD: '100',
+  SPEND_HARD_LIMIT_USD: '20',
   ALLOW_SPEND: 'false',
   DAILY_EMAIL_SEND_CAP: '20',
   DAILY_SOCIAL_POST_CAP: '5',
@@ -241,9 +247,11 @@ export function loadConfig(root = process.cwd()): AppConfig {
       baseUrl: envStr('LLM_BASE_URL', 'https://api.deepseek.com').replace(/\/+$/, ''),
       model: envStr('LLM_MODEL', 'deepseek-flash'),
       strategyModel: envStr('LLM_MODEL_STRATEGY', envStr('LLM_MODEL', 'deepseek-flash')),
-      maxOutputTokens: Math.max(256, envNum('LLM_MAX_OUTPUT_TOKENS', 4096)),
+      maxOutputTokens: Math.max(256, envNum('LLM_MAX_OUTPUT_TOKENS', 2048)),
       timeoutMs: Math.max(5000, envNum('LLM_TIMEOUT_MS', 120000)),
       quietHours: { ...quietParsed, spec: quietSpec },
+      dailyTokenBudget: Math.max(0, Math.round(envNum('LLM_DAILY_TOKEN_BUDGET', 1_500_000))),
+      usageFile: path.join(paths.dataDir, 'llm-usage.json'),
     },
     server: {
       host: envStr('HOST', '127.0.0.1'),
@@ -258,11 +266,11 @@ export function loadConfig(root = process.cwd()): AppConfig {
       sampleMs: clamp(envNum('WATCHDOG_SAMPLE_MS', 5000), 1000, 60000),
     },
     autonomy: {
-      maxConcurrentAgents: clamp(Math.round(envNum('MAX_CONCURRENT_AGENTS', 2)), 1, 8),
+      maxConcurrentAgents: clamp(Math.round(envNum('MAX_CONCURRENT_AGENTS', 1)), 1, 8),
       maxConcurrentBuilds: clamp(Math.round(envNum('MAX_CONCURRENT_BUILDS', 1)), 1, 4),
       tickMs: clamp(envNum('TICK_MS', 3000), 500, 60000),
-      reviewIntervalHours: clamp(envNum('REVIEW_INTERVAL_HOURS', 6), 0.1, 720),
-      inboxPollMinutes: clamp(envNum('INBOX_POLL_MINUTES', 5), 0, 1440),
+      reviewIntervalHours: clamp(envNum('REVIEW_INTERVAL_HOURS', 12), 0.1, 720),
+      inboxPollMinutes: clamp(envNum('INBOX_POLL_MINUTES', 15), 0, 1440),
       maxAgentSteps: clamp(Math.round(envNum('MAX_AGENT_STEPS', 8)), 1, 30),
     },
     guards: {
@@ -270,14 +278,13 @@ export function loadConfig(root = process.cwd()): AppConfig {
       dailyEmailSendCap: clamp(Math.round(envNum('DAILY_EMAIL_SEND_CAP', 20)), 0, 500),
       dailySocialPostCap: clamp(Math.round(envNum('DAILY_SOCIAL_POST_CAP', 5)), 0, 100),
       emailReplyOnlyInThreads: envBool('EMAIL_REPLY_ONLY_IN_THREADS', true),
-      spendHardLimitUsd: Math.max(0, envNum('SPEND_HARD_LIMIT_USD', 100)),
+      spendHardLimitUsd: Math.max(0, envNum('SPEND_HARD_LIMIT_USD', 20)),
     },
     integrations: {
       google: {
         clientId: envStr('GOOGLE_CLIENT_ID'),
         clientSecret: envStr('GOOGLE_CLIENT_SECRET'),
       },
-      x: { clientId: envStr('X_CLIENT_ID'), clientSecret: envStr('X_CLIENT_SECRET') },
       linkedin: {
         clientId: envStr('LINKEDIN_CLIENT_ID'),
         clientSecret: envStr('LINKEDIN_CLIENT_SECRET'),
@@ -288,6 +295,8 @@ export function loadConfig(root = process.cwd()): AppConfig {
         appSecret: envStr('META_APP_SECRET'),
         graphVersion: envStr('META_GRAPH_VERSION', 'v27.0'),
       },
+      bluesky: { handle: envStr('BLUESKY_HANDLE'), appPassword: envStr('BLUESKY_APP_PASSWORD') },
+      telegram: { botToken: envStr('TELEGRAM_BOT_TOKEN'), chatId: envStr('TELEGRAM_CHAT_ID') },
       netlifyToken: envStr('NETLIFY_AUTH_TOKEN'),
       cloudflareApiToken: envStr('CLOUDFLARE_API_TOKEN'),
       cloudflareAccountId: envStr('CLOUDFLARE_ACCOUNT_ID'),
@@ -296,7 +305,7 @@ export function loadConfig(root = process.cwd()): AppConfig {
     logLevel: (['debug', 'info', 'warn', 'error'] as const).includes(logLevel as never)
       ? (logLevel as AppConfig['logLevel'])
       : 'info',
-    version: '0.6.0',
+    version: '0.7.0',
   };
 }
 

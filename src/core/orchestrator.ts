@@ -13,7 +13,7 @@ import { isoFromNow, nowIso, truncate } from './util.ts';
 export type RunnerBase = Omit<RunnerDeps, 'signal'>;
 
 export interface IntegrationProbe {
-  isConnected(provider: 'google' | 'x' | 'linkedin' | 'meta'): boolean;
+  isConnected(provider: 'google' | 'linkedin' | 'meta'): boolean;
 }
 
 export interface OrchestratorOptions {

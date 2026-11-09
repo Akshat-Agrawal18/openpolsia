@@ -1,6 +1,6 @@
 {
   "name": "openpolsia",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "description": "OpenPolsia - a local, self-hosted autonomous company builder. Describe an idea, agents plan, build, market and report, with a hard money gate and a resource watchdog.",
@@ -17,8 +17,7 @@
     "run-once": "node src/main.ts run-once",
     "test": "node --test --test-concurrency=1 \"tests/**/*.test.ts\"",
     "test:unit": "node --test --test-concurrency=1 \"tests/unit/**/*.test.ts\"",
-    "test:integration": "node --test --test-concurrency=1 \"tests/integration/**/*.test.ts\"",
-    "typecheck": "node scripts/typecheck.mjs"
+    "test:integration": "node --test --test-concurrency=1 \"tests/integration/**/*.test.ts\""
   },
   "dependencies": {},
   "devDependencies": {}

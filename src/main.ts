@@ -143,9 +143,10 @@ function doctor(): void {
 
   const integrations: Array<[string, boolean]> = [
     ['Google / Gmail OAuth client', config.integrations.google.clientId !== ''],
-    ['X OAuth client', config.integrations.x.clientId !== ''],
     ['LinkedIn OAuth client', config.integrations.linkedin.clientId !== ''],
-    ['Meta / Instagram app', config.integrations.meta.appId !== ''],
+    ['Meta app (Facebook Page + Instagram)', config.integrations.meta.appId !== ''],
+    ['Bluesky app password', config.integrations.bluesky.appPassword !== ''],
+    ['Telegram bot', config.integrations.telegram.botToken !== ''],
     ['GitHub token (Pages deploy)', config.integrations.githubToken !== ''],
     ['Cloudflare token (Pages deploy)', config.integrations.cloudflareApiToken !== ''],
     ['Netlify token', config.integrations.netlifyToken !== ''],

@@ -29,7 +29,7 @@ OpenPolsia is an open-source, self-hosted alternative to Polsia.ai. One local No
 
 **Secrets.** Nothing is hardcoded. Configuration lives in `.env` (gitignored). OAuth tokens are AES-256-GCM encrypted in `data/secrets/` with a locally generated key; they never leave the machine and never reach the browser. Logs and events are redacted before they are written.
 
-**No spam.** Daily send/post caps, a minimum interval between actions, one recipient per reply, replies only inside existing threads, deterministic de-duplication of any post or email that was already sent, and no bulk outreach. X posting is treated as a **money action** because X now bills per post, so it goes through the approval queue like any purchase.
+**No spam.** Daily send/post caps, a minimum interval between actions, one recipient per reply, replies only inside existing threads, deterministic de-duplication of any post or email that was already sent, and no bulk outreach. X is not supported: it bills per post, so OpenPolsia only publishes on free channels.
 
 ---
 
@@ -60,7 +60,7 @@ Two honest details: a request that started just before a window opened is allowe
    - macOS/Linux: `make start`
    (both call `scripts/start.mjs`, which computes the RAM budget, caps the heap, lowers process priority on Windows, and restarts on crash)
 4. **Open http://127.0.0.1:4319**, type your idea, press **Start the company**.
-5. **Optional:** open **Integrations** and connect Gmail, X, LinkedIn or Instagram with the built-in OAuth wizard. Add a `NETLIFY_AUTH_TOKEN` if you want public deploys.
+5. **Optional:** open **Integrations** and connect Gmail, a Facebook Page (+ Instagram) or LinkedIn with the built-in OAuth wizard, and add Bluesky / Telegram keys to `.env`. Add a `NETLIFY_AUTH_TOKEN` if you want public deploys.
 
 `npm start` is the same as `make start`. `node src/main.ts doctor` prints the budget, the model status and which integration credentials are present. `node src/main.ts run-once` runs the queue to completion headlessly.
 
@@ -103,7 +103,7 @@ Screenshots above were produced in `LLM_MODE=mock` so they are reproducible with
                        resources, money gate, approvals, LLM client, rate limits, events
     src/agents/        role prompts + the bounded tool-loop runner
     src/tools/         tool registry (role allowlists, money chokepoint) and tools
-    src/integrations/  Gmail, X, LinkedIn, Instagram, deploy, zip, OAuth, token store
+    src/integrations/  Gmail, Facebook Page, Instagram, LinkedIn, Bluesky, Telegram, deploy, zip, OAuth, token store
     src/dashboard/     dependency-free HTML/CSS/JS
     src/app.ts         loopback HTTP API, CSRF, OAuth callbacks, static hosting
     src/main.ts        serve | doctor | seed | tick | run-once
@@ -117,9 +117,11 @@ Screenshots above were produced in `LLM_MODE=mock` so they are reproducible with
 | --- | --- | --- | --- |
 | DeepSeek | Full client: OpenAI-compatible chat, tool calls, retries, timeouts, token accounting | `DEEPSEEK_API_KEY` and a funded balance | Pay-as-you-go, no free tier |
 | Gmail | Read, thread parse, triage (archive/read/star), threaded reply with MIME + base64url | Google Cloud project, Desktop OAuth client | Free under quotas; Testing mode expires refresh tokens weekly |
-| X | OAuth 2.0 PKCE, post and reply, 429 handling, local de-dupe | X developer app (public client) | **Paid per post — gated** |
+| Facebook Page | Page feed posts via the Page token resolved at send time, optional link preview | Meta app + a Facebook Page you admin | Free |
+| Bluesky | App-password session + `createRecord` post | `BLUESKY_HANDLE`, `BLUESKY_APP_PASSWORD` | Free |
+| Telegram | Bot `sendMessage` to your channel | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Free |
 | LinkedIn | 3-legged OAuth with code paste, member posts via `/rest/posts` | LinkedIn app with "Share on LinkedIn" | Free; reconnect every 60 days |
-| Instagram | Container + publish flow, refuses to run without a public HTTPS image | Meta app + Instagram professional account | Free; needs a public image host |
+| Instagram | Container + publish flow via the linked Page, refuses to run without a public HTTPS image | Same Meta app + IG professional account linked to the Page | Free; needs a public image host |
 | Local host | Every built site is served at `/sites/<slug>/` | Nothing | Free |
 | Netlify | Create site + zip upload on the free plan | `NETLIFY_AUTH_TOKEN` | Free plan |
 | Cloudflare Pages / GitHub Pages | **TODO**, deliberately not half-built: Cloudflare's upload fields are unverified and GitHub Pages terms forbid commercial use | — | — |
@@ -152,7 +154,7 @@ All settings live in `.env`; every one has a safe default. The important ones:
     npm run test:integration
     node src/main.ts doctor
 
-The suite covers the budget maths, watchdog hysteresis, atomic claims and lease recovery, approval single-use semantics, out-of-policy refusal, the full idea -> plan -> site -> content pipeline, site traversal safety and honest HTTP verification, the Netlify request shape, ZIP structure, encryption and token storage, PKCE, Gmail MIME/threading and parsing, X/LinkedIn/Instagram request contracts, rate caps, goal-met scaling, quiet-hour boundaries (including the exact 00:30/04:30/05:30/10:30 minutes, overnight windows, and "no request while blocked"), scheduling deferral without retry loss, and the HTTP API with CSRF enforcement. Nothing touches a real inbox, account or model.
+The suite covers the budget maths, watchdog hysteresis, atomic claims and lease recovery, approval single-use semantics, out-of-policy refusal, the full idea -> plan -> site -> content pipeline, site traversal safety and honest HTTP verification, the Netlify request shape, ZIP structure, encryption and token storage, PKCE, Gmail MIME/threading and parsing, Facebook/Instagram/LinkedIn/Bluesky/Telegram request contracts, the daily token budget, rate caps, goal-met scaling, quiet-hour boundaries (including the exact 00:30/04:30/05:30/10:30 minutes, overnight windows, and "no request while blocked"), scheduling deferral without retry loss, and the HTTP API with CSRF enforcement. Nothing touches a real inbox, account or model.
 
 ## Known limits and TODO
 
@@ -160,7 +162,8 @@ The suite covers the budget maths, watchdog hysteresis, atomic claims and lease 
 - **Instagram** cannot publish without a publicly reachable HTTPS image; the tool refuses rather than fakes it.
 - **LinkedIn** has no refresh token without Marketing Developer Platform approval, so the wizard asks you to reconnect every 60 days.
 - **Gmail** in Testing mode expires refresh tokens after 7 days; the dashboard surfaces the failure and the fix.
-- **X** requires per-post approval because it bills per request.
+- **X** was removed: it bills per post. Use the free channels instead.
+- **Daily LLM budget**: `LLM_DAILY_TOKEN_BUDGET` (default 1.5M tokens/day) parks all agent work until 00:00 UTC once used.
 - **A single company per instance.** Multi-company is a schema field away but not exposed.
 - **No auth beyond loopback.** The server binds 127.0.0.1, rejects unknown Host headers, and requires a CSRF token for mutations. Do not expose it to a network without adding authentication.
 - `node:sqlite` is still flagged experimental by Node; it is the same primitive the rea base framework uses, and it is isolated behind one small data layer.

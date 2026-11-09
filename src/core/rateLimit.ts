@@ -9,7 +9,9 @@ export interface RateDecision {
 }
 
 const PLATFORM_INTERVAL_MS: Record<string, number> = {
-  x: 5_000,
+  facebook: 60_000,
+  bluesky: 30_000,
+  telegram: 30_000,
   linkedin: 60_000,
   instagram: 60_000,
   email: 10_000,

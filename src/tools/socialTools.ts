@@ -1,20 +1,85 @@
 import { createHash } from 'node:crypto';
 import type { ToolRegistry, ToolResult, ToolContext } from './registry.ts';
-import { InstagramClient, LinkedInClient, SocialError, XClient } from '../integrations/social.ts';
+import { InstagramClient, LinkedInClient, SocialError, type PostResult } from '../integrations/social.ts';
+import { BlueskyClient, FacebookPageClient, TelegramClient, resolveMetaPage } from '../integrations/channels.ts';
 import { NotConnectedError } from '../core/integrations.ts';
 import { optionalString, requireString, ToolInputError } from './validate.ts';
 import { truncate } from '../core/util.ts';
 
-const PLATFORMS = ['x', 'linkedin', 'instagram'] as const;
+// Free channels only. X was removed on purpose: it bills per post.
+const PLATFORMS = ['facebook', 'instagram', 'linkedin', 'bluesky', 'telegram'] as const;
 type Platform = (typeof PLATFORMS)[number];
 
-const PROVIDER_FOR: Record<Platform, 'x' | 'linkedin' | 'meta'> = {
-  x: 'x',
-  linkedin: 'linkedin',
+/** OAuth-backed platforms; bluesky and telegram are configured with .env keys instead. */
+const PROVIDER_FOR: Partial<Record<Platform, 'linkedin' | 'meta'>> = {
+  facebook: 'meta',
   instagram: 'meta',
+  linkedin: 'linkedin',
 };
 
-const MAX_LENGTH: Record<Platform, number> = { x: 280, linkedin: 3000, instagram: 2200 };
+const MAX_LENGTH: Record<Platform, number> = {
+  facebook: 5000,
+  instagram: 2200,
+  linkedin: 3000,
+  bluesky: 300,
+  telegram: 4000,
+};
+
+function channelStatus(ctx: ToolContext, platform: Platform): { connected: boolean; label: string; account: string | null } {
+  const provider = PROVIDER_FOR[platform];
+  if (provider) {
+    const status = ctx.integrations.status(provider);
+    return { connected: status.connected, label: status.label, account: status.account ?? null };
+  }
+  if (platform === 'bluesky') {
+    const { handle, appPassword } = ctx.config.integrations.bluesky;
+    return { connected: Boolean(handle && appPassword), label: 'Bluesky (set BLUESKY_HANDLE and BLUESKY_APP_PASSWORD in .env)', account: handle || null };
+  }
+  const { botToken, chatId } = ctx.config.integrations.telegram;
+  return { connected: Boolean(botToken && chatId), label: 'Telegram (set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in .env)', account: chatId || null };
+}
+
+async function publish(
+  ctx: ToolContext,
+  platform: Platform,
+  text: string,
+  imageUrl: string | null,
+  link: string | null,
+): Promise<PostResult> {
+  if (platform === 'facebook' || platform === 'instagram') {
+    const token = await ctx.integrations.tokenRecord('meta');
+    const graphVersion = ctx.config.integrations.meta.graphVersion;
+    const page = await resolveMetaPage(ctx.http, graphVersion, await ctx.integrations.accessToken('meta'), token.externalId);
+    if (platform === 'facebook') {
+      return new FacebookPageClient({ http: ctx.http, graphVersion, pageId: page.pageId, pageToken: page.pageToken }).post(text, link);
+    }
+    if (!imageUrl) {
+      throw new ToolInputError('Instagram requires imageUrl: it fetches images from a public HTTPS URL and cannot upload local bytes.');
+    }
+    if (!page.instagramId) {
+      throw new SocialError('No Instagram professional account is linked to the Facebook Page.', { terminal: true });
+    }
+    return new InstagramClient({
+      http: ctx.http,
+      tokenProvider: async () => page.pageToken,
+      accountIdProvider: async () => page.instagramId,
+      graphVersion,
+    }).publish({ imageUrl, caption: text });
+  }
+  if (platform === 'bluesky') {
+    return new BlueskyClient({ http: ctx.http, ...ctx.config.integrations.bluesky }).post(text);
+  }
+  if (platform === 'telegram') {
+    return new TelegramClient({ http: ctx.http, ...ctx.config.integrations.telegram }).post(text);
+  }
+  const token = await ctx.integrations.tokenRecord('linkedin');
+  return new LinkedInClient({
+    http: ctx.http,
+    tokenProvider: () => ctx.integrations.accessToken('linkedin'),
+    authorProvider: async () => token.externalId,
+    version: ctx.config.integrations.linkedin.version,
+  }).post(text);
+}
 
 function socialError(error: unknown): ToolResult | null {
   if (error instanceof NotConnectedError) return { ok: false, summary: error.message };
@@ -33,18 +98,18 @@ export function registerSocialTools(registry: ToolRegistry): void {
   registry.register({
     name: 'social.post',
     description:
-      'Publish a post on a connected social account. Daily caps and local de-duplication apply. ' +
-      'X has no free posting tier, so X posts require an operator approval (money gate) before they are sent. ' +
-      'Instagram needs a public HTTPS image URL.',
+      'Publish a post on a connected free channel: facebook (Page), instagram, linkedin, bluesky, telegram. ' +
+      'Daily caps and local de-duplication apply. Instagram needs a public HTTPS image URL; Bluesky allows 300 characters. ' +
+      'Write one message and adapt it per channel instead of generating separate campaigns.',
     roles: ['marketer'],
     cost: 'free',
     parameters: {
       type: 'object',
       properties: {
         platform: { type: 'string', enum: [...PLATFORMS] },
-        text: { type: 'string', description: 'Post text. X: 280 characters max.' },
+        text: { type: 'string', description: 'Post text. Bluesky: 300 characters max.' },
         imageUrl: { type: 'string', description: 'Instagram only: public HTTPS image URL.' },
-        replyTo: { type: 'string', description: 'X only: tweet id to reply to.' },
+        link: { type: 'string', description: 'Facebook only: optional URL shown as a link preview.' },
       },
       required: ['platform', 'text'],
     },
@@ -53,15 +118,14 @@ export function registerSocialTools(registry: ToolRegistry): void {
       if (!PLATFORMS.includes(platform)) throw new ToolInputError('platform must be one of ' + PLATFORMS.join(', ') + '.');
       const text = requireString(rawArgs, 'text', { max: MAX_LENGTH[platform], min: 5 });
       const imageUrl = optionalString(rawArgs, 'imageUrl', 500);
-      const replyTo = optionalString(rawArgs, 'replyTo', 100);
+      const link = optionalString(rawArgs, 'link', 500);
 
-      const provider = PROVIDER_FOR[platform];
-      const status = ctx.integrations.status(provider);
+      const status = channelStatus(ctx, platform);
       if (!status.connected) {
         return {
           ok: false,
           summary:
-            status.label + ' is not connected. Complete the OAuth wizard in the dashboard Integrations panel first. ' +
+            status.label + ' is not connected. Connect it in the dashboard Integrations panel or .env first. ' +
             'Do not fake a post; report this as blocked.',
         };
       }
@@ -71,7 +135,7 @@ export function registerSocialTools(registry: ToolRegistry): void {
 
       const dedupeKey =
         'social.post:' + platform + ':' +
-        createHash('sha256').update(text + '|' + (imageUrl ?? '') + '|' + (replyTo ?? '')).digest('hex').slice(0, 20);
+        createHash('sha256').update(text + '|' + (imageUrl ?? '') + '|' + (link ?? '')).digest('hex').slice(0, 20);
       const existing = ctx.ledger.find(dedupeKey);
       if (existing && existing.external_id) {
         return {
@@ -81,88 +145,9 @@ export function registerSocialTools(registry: ToolRegistry): void {
         };
       }
 
-      // X is pay-per-use: route it through the money gate before any request.
-      if (platform === 'x') {
-        const hasUrl = /https?:\/\//.test(text);
-        const costAmount = hasUrl ? 0.2 : 0.015;
-        const decision = ctx.guard.authorize(
-          {
-            companyId: ctx.companyId,
-            taskId: ctx.taskId,
-            agent: ctx.agent,
-            approvalId: ctx.approvalId,
-          },
-          {
-            companyId: ctx.companyId,
-            taskId: ctx.taskId,
-            agent: ctx.agent,
-            kind: 'paid_api_tier',
-            title: 'Post on X' + (hasUrl ? ' (contains a link)' : ''),
-            description: 'Publishing this post on X costs a per-request fee: ' + text.slice(0, 180),
-            costAmount,
-            costCurrency: 'USD',
-            recurring: false,
-            reason: 'X has no free posting tier; every published post is billed.',
-            alternatives:
-              'Publish the same message on LinkedIn and Instagram through their free APIs, or approve this post deliberately.',
-          },
-        );
-        if (!decision.allowed) {
-          ctx.events.emit({
-            companyId: ctx.companyId,
-            level: 'warn',
-            agent: ctx.agent,
-            taskId: ctx.taskId,
-            type: 'money.gated',
-            message: 'Blocked an X post; approval requested with its estimated cost.',
-            data: { approvalId: decision.approvalId, cost: costAmount, currency: 'USD' },
-          });
-          return {
-            ok: false,
-            awaitingApproval: true,
-            approvalId: decision.approvalId || undefined,
-            summary: decision.reason + ' ' + decision.guidance,
-          };
-        }
-        ctx.events.emit({
-          companyId: ctx.companyId,
-          agent: ctx.agent,
-          taskId: ctx.taskId,
-          type: 'money.approved',
-          message: 'Publishing the approved X post.',
-          data: { approvalId: ctx.approvalId, cost: costAmount },
-        });
-      }
-
       let result;
       try {
-        if (platform === 'x') {
-          result = await new XClient({
-            http: ctx.http,
-            tokenProvider: () => ctx.integrations.accessToken('x'),
-          }).post(text, replyTo ?? null);
-        } else if (platform === 'linkedin') {
-          const token = await ctx.integrations.tokenRecord('linkedin');
-          result = await new LinkedInClient({
-            http: ctx.http,
-            tokenProvider: () => ctx.integrations.accessToken('linkedin'),
-            authorProvider: async () => token.externalId,
-            version: ctx.config.integrations.linkedin.version,
-          }).post(text);
-        } else {
-          if (!imageUrl) {
-            throw new ToolInputError(
-              'Instagram requires imageUrl: it fetches images from a public HTTPS URL and cannot upload local bytes.',
-            );
-          }
-          const token = await ctx.integrations.tokenRecord('meta');
-          result = await new InstagramClient({
-            http: ctx.http,
-            tokenProvider: () => ctx.integrations.accessToken('meta'),
-            accountIdProvider: async () => token.externalId,
-            graphVersion: ctx.config.integrations.meta.graphVersion,
-          }).publish({ imageUrl, caption: text });
-        }
+        result = await publish(ctx, platform, text, imageUrl ?? null, link ?? null);
       } catch (error) {
         const handled = socialError(error);
         if (handled) return handled;
@@ -204,7 +189,7 @@ export function registerSocialTools(registry: ToolRegistry): void {
     parameters: { type: 'object', properties: {}, required: [] },
     async handler(_rawArgs, ctx): Promise<ToolResult> {
       const rows = PLATFORMS.map((platform) => {
-        const status = ctx.integrations.status(PROVIDER_FOR[platform]);
+        const status = channelStatus(ctx, platform);
         const rate = ctx.rate.checkSocialPost(ctx.companyId, platform);
         return {
           platform,

@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import type { LlmConfig } from './config.ts';
 import { templateCompanyName } from './util.ts';
 import { QuietHours, describeBlock } from './schedule.ts';
@@ -75,6 +77,63 @@ export class LlmQuietHoursError extends LlmError {
   }
 }
 
+/** Raised before any network call once today's token budget is used up. Parks work until 00:00 UTC. */
+export class LlmBudgetError extends LlmQuietHoursError {
+  constructor(message: string, resumesAt: string) {
+    super(message, resumesAt);
+    this.name = 'LlmBudgetError';
+  }
+}
+
+function utcDay(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+/** Persistent per-UTC-day token counter. Reads/writes a tiny JSON file. */
+export class TokenBudget {
+  private readonly file: string;
+  private readonly limit: number;
+
+  constructor(file: string, limit: number) {
+    this.file = file;
+    this.limit = limit;
+  }
+
+  used(now: Date): number {
+    if (!this.file) return 0;
+    try {
+      const data = JSON.parse(fs.readFileSync(this.file, 'utf8')) as { day?: string; tokens?: number };
+      return data.day === utcDay(now) ? Number(data.tokens) || 0 : 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  exhausted(now: Date): boolean {
+    return this.limit > 0 && this.used(now) >= this.limit;
+  }
+
+  add(now: Date, tokens: number): void {
+    if (!this.file || tokens <= 0) return;
+    const total = this.used(now) + tokens;
+    try {
+      fs.mkdirSync(path.dirname(this.file), { recursive: true });
+      fs.writeFileSync(this.file, JSON.stringify({ day: utcDay(now), tokens: total }));
+    } catch {
+      // Accounting must never crash a model call; the cap is best-effort on write failure.
+    }
+  }
+
+  describe(now: Date): string {
+    return this.limit > 0 ? this.used(now) + '/' + this.limit + ' tokens today' : 'no daily token cap';
+  }
+}
+
+function nextUtcMidnight(now: Date): string {
+  const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
+  return next.toISOString();
+}
+
 const RETRYABLE_STATUS = new Set([408, 409, 425, 429, 500, 502, 503, 504]);
 
 function sleep(ms: number): Promise<void> {
@@ -96,9 +155,11 @@ export class DeepSeekProvider implements LlmProvider {
   private readonly config: LlmConfig;
   private readonly schedule: QuietHours;
   private readonly now: () => Date;
+  private readonly budget: TokenBudget;
 
   constructor(config: LlmConfig, options: { now?: () => Date } = {}) {
     this.config = config;
+    this.budget = new TokenBudget(config.usageFile ?? '', config.dailyTokenBudget ?? 0);
     this.schedule = new QuietHours(config.quietHours ?? { enabled: false, windows: [] });
     this.now = options.now ?? (() => new Date());
   }
@@ -120,7 +181,7 @@ export class DeepSeekProvider implements LlmProvider {
       ok: true,
       detail:
         'Configured for ' + this.config.baseUrl + ' (' + this.config.model + '); quiet hours ' +
-        this.schedule.describe() + paused,
+        this.schedule.describe() + '; budget ' + this.budget.describe(this.now()) + paused,
     };
   }
 
@@ -134,6 +195,12 @@ export class DeepSeekProvider implements LlmProvider {
       throw new LlmQuietHoursError(
         describeBlock(now, this.schedule),
         this.schedule.nextAllowedAt(now).toISOString(),
+      );
+    }
+    if (this.budget.exhausted(now)) {
+      throw new LlmBudgetError(
+        'Daily LLM token budget reached (' + this.budget.describe(now) + '). Work is parked until 00:00 UTC. Raise LLM_DAILY_TOKEN_BUDGET to allow more.',
+        nextUtcMidnight(now),
       );
     }
     const model = request.model ?? this.config.model;
@@ -230,6 +297,7 @@ export class DeepSeekProvider implements LlmProvider {
           arguments: call.function?.arguments ?? '{}',
         }));
 
+      this.budget.add(this.now(), (payload.usage?.prompt_tokens ?? 0) + (payload.usage?.completion_tokens ?? 0));
       return {
         content: message.content ?? null,
         toolCalls,
