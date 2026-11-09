@@ -4,8 +4,9 @@ import path from 'node:path';
 import os from 'node:os';
 import { loadConfig, computeBudget, ensureDirectories, formatBytes } from './core/config.ts';
 import { createRuntime, type Runtime } from './runtime.ts';
+import { QuietHours } from './core/schedule.ts';
 import { startApp } from './app.ts';
-import { MockProvider } from './core/llm.ts';
+
 
 const argv = process.argv.slice(2);
 const command = argv[0] ?? 'serve';
@@ -127,6 +128,17 @@ function doctor(): void {
     detail:
       formatBytes(free) + ' free; reserve is ' + formatBytes(config.watchdog.reserveBytes) +
       (free < config.watchdog.reserveBytes ? ' -> conservative mode will be used' : ''),
+  });
+
+  const schedule = new QuietHours(config.llm.quietHours);
+  checks.push({
+    name: 'Model quiet hours',
+    ok: true,
+    detail:
+      schedule.describe() +
+      (schedule.isBlocked()
+        ? ' — paused right now; next allowed request at ' + schedule.nextAllowedAt().toISOString()
+        : ' — open right now'),
   });
 
   const integrations: Array<[string, boolean]> = [

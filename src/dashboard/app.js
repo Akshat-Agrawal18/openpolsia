@@ -150,7 +150,14 @@
     stats.append(h('div', { class: 'stat' },
       h('div', { class: 'stat-label', text: 'WATCHDOG' }),
       h('div', { class: 'stat-value' }, pill(watchdog.state, tone))));
-    stats.append(statCard('MODEL', data.app.model.mode === 'mock' ? 'mock (offline)' : 'deepseek', 'mono'));
+    var quiet = data.app.model.quietHours || { blocked: false, enabled: false };
+    if (quiet.blocked) {
+      stats.append(h('div', { class: 'stat', title: 'Quiet hours: ' + (quiet.description || '') },
+        h('div', { class: 'stat-label', text: 'MODEL' }),
+        h('div', { class: 'stat-value' }, pill('paused by clock', 'warn'))));
+    } else {
+      stats.append(statCard('MODEL', data.app.model.mode === 'mock' ? 'mock (offline)' : 'deepseek', 'mono'));
+    }
     var rss = data.resources.sample ? data.resources.sample.rssBytes : 0;
     stats.append(statCard('RAM', fmtBytes(rss) + ' / ' + fmtBytes(data.resources.budget.effectiveBytes), 'mono'));
   }
@@ -162,9 +169,24 @@
   }
 
   /* ---------- panels ---------- */
+  function utcClock(iso) {
+    var d = new Date(iso);
+    return String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0') + ' UTC';
+  }
+
   function panelOverview(data) {
     if (!data.company) return hero();
     var nodes = [];
+
+    var quiet = data.app.model.quietHours;
+    if (quiet && quiet.blocked) {
+      nodes.push(h('div', { class: 'card flat' },
+        h('div', { class: 'row' },
+          pill('MODEL PAUSED BY CLOCK', 'warn'),
+          h('span', { class: 'small muted', text:
+            'DeepSeek calls are disabled until ' + utcClock(quiet.resumesAt) +
+            ' (quiet hours ' + quiet.description + '). Queued work and approvals stay put and resume automatically.' }))));
+    }
 
     if (data.app.model.mode === 'mock') {
       nodes.push(h('div', { class: 'card flat' },
@@ -592,6 +614,8 @@
           ['Version', data.app.version],
           ['Model', data.app.model.label + ' (' + data.app.model.mode + ')'],
           ['Model status', data.app.model.status.detail],
+          ['Quiet hours', (data.app.model.quietHours.description || 'disabled')],
+          ['Model paused now', data.app.model.quietHours.blocked ? 'yes, until ' + utcClock(data.app.model.quietHours.resumesAt) : 'no'],
           ['Max agents', String(settings.maxConcurrentAgents)],
           ['Tick', settings.tickMs + ' ms'],
           ['Review interval', settings.reviewIntervalHours + ' h'],
@@ -631,6 +655,7 @@
       data.tasks.items.map(function (task) { return task.status; }).join(','),
       data.resources.sample ? data.resources.sample.rssBytes : 0,
       data.company ? data.company.name : 'none',
+      data.app.model.quietHours ? data.app.model.quietHours.blocked : false,
       (data.integrations || []).map(function (item) { return item.id + ':' + (item.connected ? 1 : 0); }).join(','),
       current.logs ? current.logs.length : -1,
     ].join('|');

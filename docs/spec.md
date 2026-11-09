@@ -284,6 +284,17 @@ the API boundary), OAuth refresh tokens never leave the server.
   `https://api.deepseek.com`, model `deepseek-chat`. Retries on 429/5xx with
   jittered backoff, respects `Retry-After`, hard timeout, token accounting.
 - `MockProvider` — deterministic, offline, scripted by role and task text.
+
+### Cost-quiet hours
+
+`LLM_QUIET_HOURS` (default `00:30-04:30,05:30-10:30`) defines UTC windows in
+which no model request may start. The supervisor skips dispatch and cadence
+inside a window; `DeepSeekProvider` independently refuses with
+`LlmQuietHoursError`, so no call path can bypass it. A task that hits the
+boundary is requeued for the first allowed minute and its claim attempt is
+reversed: waiting is not a failure. The dashboard and `doctor` show the windows,
+the blocked state and the resume time. A request already in flight when the
+window opens is allowed to finish.
   Used by every test and by `LLM_MODE=mock` demos. It is a test double, and the
   dashboard labels it as such; it is never presented as a working model.
 

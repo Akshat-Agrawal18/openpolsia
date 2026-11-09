@@ -199,6 +199,23 @@ export class TaskQueue {
       .run(status, extra.error ?? null, now, finished, taskId);
   }
 
+  /**
+   * Park a task until a specific time without treating it as a failure. The
+   * claim incremented attempts, so the increment is reversed here: waiting for
+   * the cost-quiet window to close must never burn retries.
+   */
+  defer(taskId: string, untilIso: string): void {
+    this.db
+      .prepare(
+        `UPDATE tasks
+         SET status = 'queued', next_run_at = ?, lease_until = NULL,
+             attempts = CASE WHEN attempts > 0 THEN attempts - 1 ELSE 0 END,
+             updated_at = ?
+         WHERE id = ?`,
+      )
+      .run(untilIso, nowIso(), taskId);
+  }
+
   /** Requeue immediately (operator "run now" / approval granted). */
   requeueNow(taskId: string, options: { clearApproval?: boolean; resetAttempts?: boolean } = {}): void {
     const now = nowIso();

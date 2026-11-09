@@ -1,5 +1,6 @@
 import type { LlmConfig } from './config.ts';
 import { templateCompanyName } from './util.ts';
+import { QuietHours, describeBlock } from './schedule.ts';
 
 export interface ChatToolCall {
   id: string;
@@ -63,6 +64,17 @@ export class LlmError extends Error {
   }
 }
 
+/** Raised before any network call when the cost-quiet window is active. */
+export class LlmQuietHoursError extends LlmError {
+  readonly resumesAt: string;
+
+  constructor(message: string, resumesAt: string) {
+    super(message, { retryable: false });
+    this.name = 'LlmQuietHoursError';
+    this.resumesAt = resumesAt;
+  }
+}
+
 const RETRYABLE_STATUS = new Set([408, 409, 425, 429, 500, 502, 503, 504]);
 
 function sleep(ms: number): Promise<void> {
@@ -82,9 +94,13 @@ export class DeepSeekProvider implements LlmProvider {
   readonly id = 'deepseek' as const;
   readonly label = 'DeepSeek';
   private readonly config: LlmConfig;
+  private readonly schedule: QuietHours;
+  private readonly now: () => Date;
 
-  constructor(config: LlmConfig) {
+  constructor(config: LlmConfig, options: { now?: () => Date } = {}) {
     this.config = config;
+    this.schedule = new QuietHours(config.quietHours ?? { enabled: false, windows: [] });
+    this.now = options.now ?? (() => new Date());
   }
 
   status(): ProviderStatus {
@@ -97,11 +113,29 @@ export class DeepSeekProvider implements LlmProvider {
     if (!/^https?:\/\//.test(this.config.baseUrl)) {
       return { ok: false, detail: 'LLM_BASE_URL must be an http(s) URL, got: ' + this.config.baseUrl };
     }
-    return { ok: true, detail: 'Configured for ' + this.config.baseUrl + ' (' + this.config.model + ')' };
+    const paused = this.schedule.isBlocked(this.now())
+      ? ' (paused right now by quiet hours; resumes ' + this.schedule.nextAllowedAt(this.now()).toISOString() + ')'
+      : '';
+    return {
+      ok: true,
+      detail:
+        'Configured for ' + this.config.baseUrl + ' (' + this.config.model + '); quiet hours ' +
+        this.schedule.describe() + paused,
+    };
   }
 
   async chat(request: ChatRequest): Promise<ChatResponse> {
     if (!this.config.apiKey) throw new LlmError('DEEPSEEK_API_KEY is not configured', { retryable: false });
+
+    // Hard backstop: no DeepSeek request may start inside the quiet window,
+    // even if a caller bypasses the scheduler.
+    const now = this.now();
+    if (this.schedule.isBlocked(now)) {
+      throw new LlmQuietHoursError(
+        describeBlock(now, this.schedule),
+        this.schedule.nextAllowedAt(now).toISOString(),
+      );
+    }
     const model = request.model ?? this.config.model;
     const body = {
       model,

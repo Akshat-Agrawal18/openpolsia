@@ -5,6 +5,26 @@ If a decision is reversed, add a new entry rather than editing history.
 
 ---
 
+## D-018 - Cost-quiet hours are enforced in code, not by hoping
+
+**Context.** The operator forbids DeepSeek requests between 00:30-04:30 and
+05:30-10:30 UTC. Those windows bracket DeepSeek's peak-price periods, so the
+rule is a billing constraint, and a single accidental call at 02:00 would break
+it.
+**Decision.** Windows are configuration (`LLM_QUIET_HOURS`), parsed strictly
+(a malformed value stops startup rather than silently disabling a cost rule).
+Three enforcement points: the supervisor dispatches nothing inside a window; the
+DeepSeek client rejects before any network call as a backstop; a task that hits
+the boundary is parked at the first allowed minute with its claim attempt
+reversed, so waiting does not consume retries. The rule applies every day, even
+though DeepSeek's peak pricing is Mon-Fri only. The dashboard and doctor show the
+windows and the resume time.
+**Cost.** Up to nine hours a day of deliberately idle model time; in-flight
+requests that began before the window are allowed to finish. `LLM_MODE=mock`
+makes no API calls, so offline demos and the test suite run at any hour.
+
+---
+
 ## D-017 - Progress is measured, not asserted
 
 **Context.** An agent can claim a goal is met. A company that grades its own

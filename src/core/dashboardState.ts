@@ -113,6 +113,14 @@ export function buildState(runtime: Runtime): Record<string, unknown> {
         provider: runtime.provider.id,
         label: runtime.provider.label,
         status: runtime.provider.status(),
+        quietHours: {
+          enabled: runtime.schedule.enabled,
+          blocked: runtime.schedule.isBlocked(),
+          resumesAt: runtime.schedule.isBlocked()
+            ? runtime.schedule.nextAllowedAt().toISOString()
+            : null,
+          description: runtime.schedule.describe(),
+        },
       },
     },
     company: company

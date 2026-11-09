@@ -89,17 +89,21 @@ export class EventLog {
 
   recent(options: { companyId?: string | null; limit?: number; afterId?: number } = {}): EventRow[] {
     const limit = Math.min(500, Math.max(1, options.limit ?? 100));
+    // A company feed also carries system-wide events (startup, watchdog,
+    // quiet hours) so the operator can see why nothing is running.
     if (options.afterId !== undefined) {
       return this.db
         .prepare(
-          `SELECT * FROM events WHERE id > ? AND (? IS NULL OR company_id = ?)
+          `SELECT * FROM events
+           WHERE id > ? AND (? IS NULL OR company_id = ? OR company_id IS NULL)
            ORDER BY id ASC LIMIT ?`,
         )
         .all(options.afterId, options.companyId ?? null, options.companyId ?? null, limit) as unknown as EventRow[];
     }
     return this.db
       .prepare(
-        `SELECT * FROM events WHERE (? IS NULL OR company_id = ?)
+        `SELECT * FROM events
+         WHERE (? IS NULL OR company_id = ? OR company_id IS NULL)
          ORDER BY id DESC LIMIT ?`,
       )
       .all(options.companyId ?? null, options.companyId ?? null, limit) as unknown as EventRow[];

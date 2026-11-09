@@ -7,7 +7,7 @@ import type { ApprovalStore, SpendGuard } from '../core/money.ts';
 import type { IntegrationManager } from '../core/integrations.ts';
 import type { ActionLedger } from '../core/actions.ts';
 import type { RateGovernor } from '../core/rateLimit.ts';
-import type { ChatMessage, LlmProvider } from '../core/llm.ts';
+import { LlmQuietHoursError, type ChatMessage, type LlmProvider } from '../core/llm.ts';
 import type { ToolContext, ToolRegistry } from '../tools/registry.ts';
 import { getRole, type RoleDefinition } from './roles.ts';
 import { extractJsonObject, newId, nowIso, safeJsonParse, truncate } from '../core/util.ts';
@@ -31,7 +31,7 @@ export interface RunnerDeps {
 }
 
 export interface TaskOutcome {
-  status: 'done' | 'blocked' | 'needs_approval' | 'failed' | 'aborted';
+  status: 'done' | 'blocked' | 'needs_approval' | 'failed' | 'aborted' | 'deferred';
   summary: string;
 }
 
@@ -328,6 +328,19 @@ export async function runTask(task: TaskRow, deps: RunnerDeps): Promise<TaskOutc
 
     throw new Error('Step limit reached (' + deps.config.autonomy.maxAgentSteps + ') without a final report.');
   } catch (error) {
+    if (error instanceof LlmQuietHoursError) {
+      deps.queue.defer(task.id, error.resumesAt);
+      deps.events.emit({
+        companyId: task.company_id,
+        agent: role.role,
+        taskId: task.id,
+        type: 'llm.quiet_hours',
+        message: error.message + ' Task parked; it will resume automatically and does not count as a failed attempt.',
+        data: { resumesAt: error.resumesAt },
+      });
+      finishRun('deferred', error.message);
+      return { status: 'deferred', summary: error.message };
+    }
     const message = error instanceof Error ? error.message : String(error);
     const failed = deps.queue.fail(task.id, message, { retryable: true });
     deps.events.emit({

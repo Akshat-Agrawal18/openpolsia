@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseQuietHours, type QuietWindow } from './schedule.ts';
 
 export const MIB = 1024 * 1024;
 export const GIB = 1024 * MIB;
@@ -29,6 +30,8 @@ export interface LlmConfig {
   strategyModel: string;
   maxOutputTokens: number;
   timeoutMs: number;
+  /** UTC windows in which no model request may start. */
+  quietHours: { enabled: boolean; windows: QuietWindow[]; spec: string };
 }
 
 export interface WatchdogConfig {
@@ -105,6 +108,7 @@ const DEFAULT_ENV: Record<string, string> = {
   LLM_MODEL: 'deepseek-flash',
   LLM_MAX_OUTPUT_TOKENS: '4096',
   LLM_TIMEOUT_MS: '120000',
+  LLM_QUIET_HOURS: '00:30-04:30,05:30-10:30',
   HOST: '127.0.0.1',
   PORT: '4319',
   RAM_CAP_PERCENT: '40',
@@ -226,6 +230,8 @@ export function loadConfig(root = process.cwd()): AppConfig {
   const mode = envStr('LLM_MODE', 'deepseek').toLowerCase() === 'mock' ? 'mock' : 'deepseek';
   const logLevel = envStr('LOG_LEVEL', 'info').toLowerCase();
   const paths = resolvePaths(root);
+  const quietSpec = envStr('LLM_QUIET_HOURS', '00:30-04:30,05:30-10:30');
+  const quietParsed = parseQuietHours(quietSpec);
 
   return {
     paths,
@@ -237,6 +243,7 @@ export function loadConfig(root = process.cwd()): AppConfig {
       strategyModel: envStr('LLM_MODEL_STRATEGY', envStr('LLM_MODEL', 'deepseek-flash')),
       maxOutputTokens: Math.max(256, envNum('LLM_MAX_OUTPUT_TOKENS', 4096)),
       timeoutMs: Math.max(5000, envNum('LLM_TIMEOUT_MS', 120000)),
+      quietHours: { ...quietParsed, spec: quietSpec },
     },
     server: {
       host: envStr('HOST', '127.0.0.1'),

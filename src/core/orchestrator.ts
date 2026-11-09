@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import type { ResourceBudget, AppConfig } from './config.ts';
 import { ResourceMonitor } from './resources.ts';
 import { Watchdog, type WatchdogVerdict } from './watchdog.ts';
+import { describeBlock, type ModelSchedule } from './schedule.ts';
 import type { TaskQueue, TaskRow } from './queue.ts';
 import type { CompanyStore, CompanyRow } from './company.ts';
 import type { EventLog } from './events.ts';
@@ -25,6 +26,8 @@ export interface OrchestratorOptions {
   events: EventLog;
   runner: RunnerBase;
   integrations?: IntegrationProbe;
+  /** UTC windows in which no model request may start. */
+  schedule?: ModelSchedule;
 }
 
 /**
@@ -39,6 +42,7 @@ export class Orchestrator {
   private abort = new AbortController();
   private ticking = false;
   private stopping = false;
+  private quietActive = false;
   private lastSampleAt = 0;
   private verdict: WatchdogVerdict | null = null;
   private readonly dispatchCeiling: number;
@@ -59,12 +63,24 @@ export class Orchestrator {
     return this.dispatchCeiling;
   }
 
-  state(): { state: string; canDispatch: boolean; reasons: string[]; inFlight: number } {
+  state(): {
+    state: string;
+    canDispatch: boolean;
+    reasons: string[];
+    inFlight: number;
+    quietHours: { blocked: boolean; resumesAt: string | null };
+  } {
+    const schedule = this.options.schedule;
+    const blocked = schedule ? schedule.isBlocked() : false;
     return {
       state: this.verdict?.state ?? 'ok',
       canDispatch: this.verdict?.canDispatch ?? true,
       reasons: this.verdict?.reasons ?? [],
       inFlight: this.inFlight.size,
+      quietHours: {
+        blocked,
+        resumesAt: blocked && schedule ? schedule.nextAllowedAt().toISOString() : null,
+      },
     };
   }
 
@@ -102,6 +118,32 @@ export class Orchestrator {
     try {
       this.sampleIfDue();
       this.recoverLeases();
+
+      // Cost-quiet hours: keep recovering leases and sampling resources, but
+      // start no model work and do no cadence that would imply it.
+      const schedule = this.options.schedule;
+      if (schedule && schedule.isBlocked()) {
+        if (!this.quietActive) {
+          this.quietActive = true;
+          this.options.events.emit({
+            type: 'llm.quiet_hours',
+            message:
+              describeBlock(new Date(), schedule) +
+              ' Queued work stays queued and will resume automatically; no DeepSeek request is started.',
+            data: { resumesAt: schedule.nextAllowedAt().toISOString(), windows: schedule.describe() },
+          });
+        }
+        return;
+      }
+      if (this.quietActive) {
+        this.quietActive = false;
+        this.options.events.emit({
+          type: 'llm.quiet_resumed',
+          message: 'Quiet hours ended; model work is resuming.',
+          data: { windows: schedule ? schedule.describe() : 'disabled' },
+        });
+      }
+
       if (!this.canDispatch()) return;
       const company = this.options.store.active();
       if (!company) return;

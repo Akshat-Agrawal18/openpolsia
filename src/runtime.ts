@@ -18,6 +18,7 @@ import { TokenStore } from './integrations/tokenStore.ts';
 import { IntegrationManager } from './core/integrations.ts';
 import { ActionLedger } from './core/actions.ts';
 import { RateGovernor } from './core/rateLimit.ts';
+import { QuietHours } from './core/schedule.ts';
 
 export interface RuntimeOptions {
   root?: string;
@@ -37,6 +38,7 @@ export interface Runtime {
   integrations: IntegrationManager;
   ledger: ActionLedger;
   rate: RateGovernor;
+  schedule: QuietHours;
   registry: ToolRegistry;
   provider: LlmProvider;
   budget: ResourceBudget;
@@ -69,6 +71,7 @@ export function createRuntime(options: RuntimeOptions = {}): Runtime {
     reserveBytes: budget.effectiveReserveBytes,
   });
 
+  const schedule = new QuietHours(config.llm.quietHours);
   const tokens = new TokenStore(config.paths.tokenStorePath, config.paths.keyPath);
   const ledger = new ActionLedger(db);
   const rate = new RateGovernor(config.guards, ledger);
@@ -115,6 +118,7 @@ export function createRuntime(options: RuntimeOptions = {}): Runtime {
       rate,
     },
     integrations: { isConnected: (provider) => integrations.isConnected(provider) },
+    schedule,
   });
 
   return {
@@ -129,6 +133,7 @@ export function createRuntime(options: RuntimeOptions = {}): Runtime {
     integrations,
     ledger,
     rate,
+    schedule,
     registry,
     provider,
     budget,

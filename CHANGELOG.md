@@ -3,6 +3,27 @@
 All notable changes to OpenPolsia. One section per build stage; the project
 follows a stage-gated process (see docs/plan.md).
 
+## Post-Stage 6 - Cost-quiet hours (2026-11-09)
+
+### Added
+- `LLM_QUIET_HOURS` (default `00:30-04:30,05:30-10:30` UTC): no DeepSeek
+  request may start inside these windows. Parsed strictly at startup, with
+  overnight-window support.
+- Enforcement in three layers: the supervisor skips dispatch and cadence inside
+  a window; `DeepSeekProvider` throws `LlmQuietHoursError` before any network
+  call; the runner parks the task at the first allowed minute via
+  `TaskQueue.defer`, reversing the claim attempt so waiting never burns a retry.
+- Dashboard: "paused by clock" badge, an explanation banner with the resume
+  time, and settings rows. `doctor` prints the windows and current state.
+  `/api/health` exposes it; global system events now appear in the company feed.
+- Tests: 52 total, adding exact boundary minutes (00:29/00:30/04:29:59/04:30/
+  05:30/10:30), next-allowed computation, overnight wrapping, "no HTTP request
+  while blocked", runner deferral without attempt loss, and orchestrator silence
+  with a single event per window.
+
+### Decisions
+- Strict parsing and a client-level backstop (D-018).
+
 ## Stage 6 - Self-scaling loop (2026-11-09)
 
 ### Added

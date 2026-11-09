@@ -33,6 +33,20 @@ OpenPolsia is an open-source, self-hosted alternative to Polsia.ai. One local No
 
 ---
 
+## Cost-quiet hours
+
+No DeepSeek request may **start** between **00:30–04:30** and **05:30–10:30 UTC**, every day. Those windows bracket DeepSeek's peak-price periods (01:00–04:00 and 06:00–10:00 UTC), so this is a billing rule as much as a scheduling one. Change it with `LLM_QUIET_HOURS` (comma-separated `HH:MM-HH:MM` UTC; empty or `off` disables it).
+
+It is enforced in three layers:
+
+1. **The supervisor does not dispatch.** Inside a window it still samples resources and recovers expired leases, but starts no agent, runs no cadence and enqueues no new work.
+2. **The model client refuses.** `DeepSeekProvider` checks the window before every request and throws a distinct `LlmQuietHoursError`, so no code path — manual "run now", a resume after approval, a bug — can slip a request through.
+3. **Work is parked, not failed.** A task that hits the boundary is requeued for the first allowed minute and its claim attempt is reversed, so waiting until 04:30 never consumes a retry or ends a task.
+
+The dashboard shows **"paused by clock"** with the resume time and an explanation in the feed; `doctor` prints the windows and whether they are open right now. Tasks, approvals and state are untouched and resume automatically.
+
+Two honest details: a request that started just before a window opened is allowed to finish, and the rule applies **every day** even though DeepSeek's peak pricing is Mon–Fri only. The offline mock provider makes no API calls, so demos and tests ignore the schedule.
+
 ## Quick start (5 steps)
 
 1. **Install Node 22.18+** (tested on 24.14). Nothing else: no Docker, no database server, no build step, and **no npm install** — the app has zero runtime dependencies.
@@ -93,7 +107,7 @@ Screenshots above were produced in `LLM_MODE=mock` so they are reproducible with
     src/dashboard/     dependency-free HTML/CSS/JS
     src/app.ts         loopback HTTP API, CSRF, OAuth callbacks, static hosting
     src/main.ts        serve | doctor | seed | tick | run-once
-    tests/             unit + integration, fully offline (45 tests)
+    tests/             unit + integration, fully offline (52 tests)
     docs/              rea analysis, spec, plan, decisions, integrations research, shots
     rea-base/          upstream base framework clone (not committed; see docs/decisions.md)
 
@@ -128,16 +142,17 @@ All settings live in `.env`; every one has a safe default. The important ones:
 | `MAX_AGENT_STEPS` | `8` | tool-loop step cap per task |
 | `SPEND_HARD_LIMIT_USD` | `100` | above this, a spend is refused outright, not queued |
 | `DAILY_EMAIL_SEND_CAP` / `DAILY_SOCIAL_POST_CAP` | `20` / `5` | anti-spam caps |
+| `LLM_QUIET_HOURS` | `00:30-04:30,05:30-10:30` | UTC windows in which no model request may start |
 | `REVIEW_INTERVAL_HOURS` | `6` | periodic review cadence |
 
 ## Testing
 
-    npm test            # 45 node:test cases, no network, no credentials
+    npm test            # 52 node:test cases, no network, no credentials
     npm run test:unit
     npm run test:integration
     node src/main.ts doctor
 
-The suite covers the budget maths, watchdog hysteresis, atomic claims and lease recovery, approval single-use semantics, out-of-policy refusal, the full idea -> plan -> site -> content pipeline, site traversal safety and honest HTTP verification, the Netlify request shape, ZIP structure, encryption and token storage, PKCE, Gmail MIME/threading and parsing, X/LinkedIn/Instagram request contracts, rate caps, goal-met scaling, and the HTTP API with CSRF enforcement. Nothing touches a real inbox, account or model.
+The suite covers the budget maths, watchdog hysteresis, atomic claims and lease recovery, approval single-use semantics, out-of-policy refusal, the full idea -> plan -> site -> content pipeline, site traversal safety and honest HTTP verification, the Netlify request shape, ZIP structure, encryption and token storage, PKCE, Gmail MIME/threading and parsing, X/LinkedIn/Instagram request contracts, rate caps, goal-met scaling, quiet-hour boundaries (including the exact 00:30/04:30/05:30/10:30 minutes, overnight windows, and "no request while blocked"), scheduling deferral without retry loss, and the HTTP API with CSRF enforcement. Nothing touches a real inbox, account or model.
 
 ## Known limits and TODO
 
