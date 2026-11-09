@@ -5,6 +5,9 @@ import type { CompanyStore } from '../core/company.ts';
 import type { TaskQueue } from '../core/queue.ts';
 import type { EventLog } from '../core/events.ts';
 import type { ApprovalStore, SpendGuard, SpendIntent, SpendKind } from '../core/money.ts';
+import type { IntegrationManager } from '../core/integrations.ts';
+import type { ActionLedger } from '../core/actions.ts';
+import type { RateGovernor } from '../core/rateLimit.ts';
 import { ToolInputError } from './validate.ts';
 
 export type ToolRole = 'ceo' | 'engineer' | 'marketer' | 'ops' | 'analyst';
@@ -23,6 +26,9 @@ export interface ToolContext {
   agent: string;
   runId: string;
   approvalId: string | null;
+  integrations: IntegrationManager;
+  ledger: ActionLedger;
+  rate: RateGovernor;
   signal: AbortSignal;
   http: typeof fetch;
 }

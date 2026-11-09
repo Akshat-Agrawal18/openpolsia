@@ -5,6 +5,34 @@ If a decision is reversed, add a new entry rather than editing history.
 
 ---
 
+## D-017 - Progress is measured, not asserted
+
+**Context.** An agent can claim a goal is met. A company that grades its own
+homework will "scale" forever without achieving anything.
+**Decision.** Goal progress is synced from the newest metric with that goal's
+metric name; the Analyst may only complete a goal with evidence; a target that
+looks reached queues an immediate review; the CEO sets the next staged goal, and
+after two completed goals re-plans with a new plan version. Creation is bounded
+(24 goals total, 6 tasks per call, 40 open) so scaling cannot become a runaway.
+**Cost.** A goal with no instrumented metric never progresses; the fix is to
+give it one, which the prompt and review flow surface.
+
+## D-016 - OAuth: operator-owned apps, loopback where allowed, paste where not
+
+**Context.** User-context APIs need OAuth, but shipping a shared client secret
+in an open-source repo is a leak, and LinkedIn requires an HTTPS redirect that a
+localhost app cannot honestly provide.
+**Decision.** Each operator creates free developer apps and pastes client ids and
+secrets into `.env`. The wizard shows the exact redirect URI. Google, X and Meta
+use the loopback callback; LinkedIn uses a paste-the-redirect flow. Tokens are
+AES-256-GCM encrypted locally, refreshed 2 minutes before expiry, and deleted on
+disconnect. The dashboard never receives token material.
+**Cost.** A few minutes of console setup per provider, and a 60-day reconnect for
+LinkedIn (no refresh token without MDP approval), plus weekly reconnects for
+Gmail while the Google app is in Testing mode. Both are surfaced in the UI.
+
+---
+
 ## D-015 - Deploy targets: local first, Netlify second, GitHub Pages rejected
 
 **Context.** The product site needs a free host. GitHub Pages terms prohibit

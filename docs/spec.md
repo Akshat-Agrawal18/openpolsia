@@ -299,7 +299,42 @@ the API boundary), OAuth refresh tokens never leave the server.
 | Disk/DB error | event at `error` level, supervisor backoff, dashboard banner |
 | Watchdog critical | abort in-flight, no new work, resume when recovered |
 
-## 12. Out of scope for v1 (tracked as TODO)
+## 12. Integrations
+
+Four OAuth providers, one encrypted token store, and a deliberately small
+surface per provider.
+
+| Provider | Flow | Scopes | Notes |
+| --- | --- | --- | --- |
+| Google / Gmail | loopback + PKCE S256 | `gmail.modify`, `openid`, `email` | Testing mode expires refresh tokens in 7 days; the UI explains the reconnect |
+| X | loopback + PKCE S256 | `tweet.read`, `tweet.write`, `users.read`, `offline.access` | Posting is pay-per-use, so it is a money action (D-013) |
+| LinkedIn | paste-the-redirect (HTTPS required) | `w_member_social`, `openid`, `profile`, `email` | No refresh token without MDP approval; reconnect every 60 days |
+| Instagram | loopback | `instagram_basic`, `instagram_content_publish`, `pages_show_list`, `pages_read_engagement` | Images must be fetched from a public HTTPS URL |
+
+Rules that apply to every integration:
+
+- credentials come from the operator's own apps in `.env`; nothing is bundled;
+- tokens are encrypted at rest with a locally generated AES-256-GCM key and are
+  never serialised to the browser;
+- access tokens refresh 2 minutes before expiry when a refresh token exists;
+- a missing or expired connection returns an actionable `not_connected` result
+  instead of retrying or pretending;
+- every send or publish passes the rate governor and the action ledger first.
+
+## 13. Self-scaling
+
+The loop never invents progress:
+
+1. the supervisor syncs each goal's `current_value` from the newest metric that
+   carries the goal's metric name;
+2. if the value reaches the target, an Analyst review is queued immediately;
+3. the Analyst marks the goal met only with evidence;
+4. with no open goal, the CEO sets the next staged goal (or re-plans with a new
+   plan version after two completed goals), and decomposition queues new work;
+5. creation is bounded: 24 goals, 6 tasks per call, 40 open tasks, 3 follow-ups
+   per run, and a full stop if the queue is saturated.
+
+## 14. Out of scope for v1 (tracked as TODO)
 
 - Multi-tenant / remote access.
 - Real payments (outbound only ever proposes spend; no card handling).

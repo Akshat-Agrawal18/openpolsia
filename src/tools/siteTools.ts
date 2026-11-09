@@ -176,7 +176,7 @@ export function registerSiteTools(registry: ToolRegistry): void {
       checks.push({ name: 'served over HTTP', ok: served, detail: servedDetail });
 
       const failed = checks.filter((check) => !check.ok);
-      if (html) ctx.store.recordMetric(ctx.companyId, 'site_served', served ? 1 : 0, 'engineer');
+      if (html) ctx.store.recordMetric(ctx.companyId, 'site_live', served ? 1 : 0, 'engineer');
       ctx.events.emit({
         companyId: ctx.companyId,
         agent: 'engineer',

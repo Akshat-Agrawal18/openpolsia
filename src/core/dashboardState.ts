@@ -188,6 +188,7 @@ export function buildState(runtime: Runtime): Record<string, unknown> {
     notes,
     sites,
     content,
+    integrations: runtime.integrations.statuses(),
     events: events.map((event) => ({
       id: event.id,
       at: event.at,

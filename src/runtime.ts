@@ -8,10 +8,16 @@ import { ApprovalStore, SpendGuard } from './core/money.ts';
 import { ResourceMonitor } from './core/resources.ts';
 import { Watchdog } from './core/watchdog.ts';
 import { Orchestrator } from './core/orchestrator.ts';
-import { createProvider, type LlmProvider } from './core/llm.ts';
+import { createProvider, MockProvider, type LlmProvider } from './core/llm.ts';
 import { ToolRegistry } from './tools/registry.ts';
 import { registerCompanyTools } from './tools/companyTools.ts';
 import { registerSiteTools } from './tools/siteTools.ts';
+import { registerInboxTools } from './tools/inboxTools.ts';
+import { registerSocialTools } from './tools/socialTools.ts';
+import { TokenStore } from './integrations/tokenStore.ts';
+import { IntegrationManager } from './core/integrations.ts';
+import { ActionLedger } from './core/actions.ts';
+import { RateGovernor } from './core/rateLimit.ts';
 
 export interface RuntimeOptions {
   root?: string;
@@ -27,6 +33,10 @@ export interface Runtime {
   events: EventLog;
   approvals: ApprovalStore;
   guard: SpendGuard;
+  tokens: TokenStore;
+  integrations: IntegrationManager;
+  ledger: ActionLedger;
+  rate: RateGovernor;
   registry: ToolRegistry;
   provider: LlmProvider;
   budget: ResourceBudget;
@@ -59,11 +69,28 @@ export function createRuntime(options: RuntimeOptions = {}): Runtime {
     reserveBytes: budget.effectiveReserveBytes,
   });
 
+  const tokens = new TokenStore(config.paths.tokenStorePath, config.paths.keyPath);
+  const ledger = new ActionLedger(db);
+  const rate = new RateGovernor(config.guards, ledger);
+  const integrations = new IntegrationManager({
+    config,
+    db,
+    tokens,
+    http: fetch,
+    events,
+  });
+
   const registry = new ToolRegistry();
   registerCompanyTools(registry);
   registerSiteTools(registry);
+  registerInboxTools(registry);
+  registerSocialTools(registry);
 
-  const provider = options.provider ?? createProvider(config.llm);
+  // Never pretend to call a model without a key: fall back to the clearly
+  // labelled offline provider instead of failing every task with a 401.
+  const keyMissing = config.llm.mode === 'deepseek' && config.llm.apiKey.trim() === '';
+  if (keyMissing && !options.provider) config.llm.mode = 'mock';
+  const provider = options.provider ?? (keyMissing ? new MockProvider() : createProvider(config.llm));
 
   const orchestrator = new Orchestrator({
     config,
@@ -73,7 +100,21 @@ export function createRuntime(options: RuntimeOptions = {}): Runtime {
     queue,
     store,
     events,
-    runner: { config, db, store, queue, events, registry, provider, approvals, guard },
+    runner: {
+      config,
+      db,
+      store,
+      queue,
+      events,
+      registry,
+      provider,
+      approvals,
+      guard,
+      integrations,
+      ledger,
+      rate,
+    },
+    integrations: { isConnected: (provider) => integrations.isConnected(provider) },
   });
 
   return {
@@ -84,6 +125,10 @@ export function createRuntime(options: RuntimeOptions = {}): Runtime {
     events,
     approvals,
     guard,
+    tokens,
+    integrations,
+    ledger,
+    rate,
     registry,
     provider,
     budget,

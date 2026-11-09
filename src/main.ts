@@ -54,6 +54,7 @@ async function serve(): Promise<void> {
   ensureDirectories(config.paths);
 
   const needsFallback = config.llm.mode === 'deepseek' && config.llm.apiKey.trim() === '';
+  if (needsFallback) config.llm.mode = 'mock';
   const provider = needsFallback ? new MockProvider() : undefined;
   const runtime = createRuntime({ config, provider });
   if (needsFallback) {
@@ -66,6 +67,8 @@ async function serve(): Promise<void> {
   }
 
   const app = await startApp(runtime);
+  // A fresh server may be able to serve a site that failed verification earlier.
+  if (runtime.store.active()) runtime.store.setSetting('last_site_verify_at', null);
   runtime.orchestrator.start();
   banner(runtime, app.url, needsFallback);
 

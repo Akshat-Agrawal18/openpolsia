@@ -294,6 +294,13 @@ export class MockProvider implements LlmProvider {
     const goalId = marker(all, 'GOAL_ID') ?? '';
     const goalTitle = marker(all, 'GOAL_TITLE') ?? 'the current goal';
     const toolNames = new Set((request.tools ?? []).map((tool) => tool.function.name));
+    const toolMessages = request.messages.filter((message) => message.role === 'tool');
+    const lastToolText = toolMessages.length > 0 ? toolMessages[toolMessages.length - 1].content ?? '' : '';
+    const lastToolOk = lastToolText.indexOf('"ok":true') !== -1;
+    const history = marker(all, 'GOALS_HISTORY') ?? '';
+    const progress = all.match(/target=([0-9.]+) current=([0-9.]+)/);
+    const target = progress ? Number(progress[1]) : 0;
+    const current = progress ? Number(progress[2]) : 0;
 
     if (kind === 'plan' && role === 'ceo') {
       if (!toolResult && toolNames.has('company.set_plan')) {
@@ -363,23 +370,96 @@ export class MockProvider implements LlmProvider {
     }
 
     if (kind === 'review' && role === 'analyst') {
-      if (!toolResult && toolNames.has('metrics.record')) {
-        return callTool('metrics.record', {
-          name: 'review_cycles',
-          value: 1,
-          source: 'analyst',
+      if (toolMessages.length === 0) {
+        if (!toolNames.has('metrics.record')) {
+          return finalAnswer('blocked', 'metrics.record is unavailable', 'No review could be recorded.');
+        }
+        return callTool('metrics.record', { name: 'review_cycles', value: 1, source: 'analyst' });
+      }
+      const met = target > 0 && current >= target;
+      if (met && toolMessages.length === 1 && toolNames.has('goal.complete') && goalId) {
+        return callTool('goal.complete', {
+          goalId,
+          currentValue: current,
+          evidence:
+            'Measured metric reached the target: ' + current + ' of ' + target +
+            '. Recorded by the offline review heuristic.',
         });
       }
       return finalAnswer(
-        'done',
-        'Review complete for ' + goalTitle,
-        'Metrics snapshotted. No conclusive signal yet; keep executing the plan.',
+        met ? 'done' : 'blocked',
+        met ? 'Goal verified and marked met: ' + goalTitle : 'Goal not met yet: ' + goalTitle,
+        met
+          ? 'Evidence: the metric reached its target. The CEO will set the next goal.'
+          : 'Measured ' + current + ' of ' + target + '. No evidence yet; keep executing the plan.',
       );
     }
 
-    const toolMessages = request.messages.filter((message) => message.role === 'tool');
-    const lastToolText = toolMessages.length > 0 ? toolMessages[toolMessages.length - 1].content ?? '' : '';
-    const lastToolOk = lastToolText.indexOf('"ok":true') !== -1;
+    if (kind === 'next-goal' && role === 'ceo') {
+      const metCount = (history.match(/\[met\]/g) ?? []).length;
+      if (metCount >= 2 && toolMessages.length === 0 && toolNames.has('company.set_plan')) {
+        return callTool('company.set_plan', {
+          rationale: 'Re-plan after two completed goals: consolidate into the next wave.',
+          document: {
+            positioning: 'Now selling to the students who already used the first version, with proof instead of promises.',
+            product: 'The same product, plus the retention loop the first wave proved missing.',
+            market: 'The early users who stayed, plus the communities they already belong to.',
+            goals: [
+              {
+                title: 'Start 10 early-access conversations',
+                description: 'Talk to ten real students who tried the product and record what they asked for.',
+                metric: 'conversations_started',
+                targetValue: 10,
+                milestones: [{ title: 'First five conversations' }, { title: 'Ten conversations recorded' }],
+              },
+              {
+                title: 'Ship one improvement users asked for',
+                description: 'Pick the most repeated request and ship it to the live site.',
+                metric: 'improvements_shipped',
+                targetValue: 1,
+                milestones: [{ title: 'Request chosen' }, { title: 'Shipped and verified' }],
+              },
+            ],
+          },
+        });
+      }
+      if (toolMessages.length === 0 && toolNames.has('company.add_goal')) {
+        if (history.indexOf('Publish the first content wave') === -1) {
+          return callTool('company.add_goal', {
+            rationale: 'The site is live; the next constraint is attention, not the product.',
+            goal: {
+              title: 'Publish the first content wave',
+              description: 'Publish three honest pieces about the problem and the launch, within the daily caps.',
+              metric: 'posts_published',
+              targetValue: 3,
+            },
+          });
+        }
+        if (history.indexOf('early-access conversations') === -1) {
+          return callTool('company.add_goal', {
+            rationale: 'Traffic without conversations proves nothing; make talking to users the next goal.',
+            goal: {
+              title: 'Start 10 early-access conversations',
+              description: 'Reply to every interested person and record what they actually need.',
+              metric: 'conversations_started',
+              targetValue: 10,
+            },
+          });
+        }
+      }
+      return finalAnswer('done', 'Next goal set', 'The company has a new open goal and will decompose it.');
+    }
+
+    if (kind === 'verify-site' && role === 'engineer') {
+      if (toolMessages.length === 0 && toolNames.has('site.verify')) {
+        return callTool('site.verify', {});
+      }
+      return finalAnswer(
+        lastToolOk ? 'done' : 'blocked',
+        lastToolOk ? 'Site verified over HTTP' : 'Site is still not reachable',
+        lastToolOk ? 'The local host is serving the site and the checks passed.' : 'Files exist but the server does not serve them. Do not claim it is live.',
+      );
+    }
 
     if (kind === 'build-site' && role === 'engineer') {
       if (toolMessages.length === 0) {

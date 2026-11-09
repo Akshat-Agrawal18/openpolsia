@@ -51,6 +51,13 @@ export class ActionLedger {
     return this.find(input.dedupeKey) as ActionRow;
   }
 
+  latest(companyId: string, kind: string): ActionRow | null {
+    const row = this.db
+      .prepare('SELECT * FROM actions WHERE company_id = ? AND kind = ? ORDER BY created_at DESC LIMIT 1')
+      .get(companyId, kind);
+    return (row as unknown as ActionRow) ?? null;
+  }
+
   countToday(companyId: string, kind: string): number {
     const since = new Date().toISOString().slice(0, 10) + 'T00:00:00.000Z';
     const row = this.db

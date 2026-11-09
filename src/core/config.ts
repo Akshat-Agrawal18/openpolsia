@@ -61,8 +61,8 @@ export interface GuardConfig {
 export interface IntegrationsConfig {
   google: { clientId: string; clientSecret: string };
   x: { clientId: string; clientSecret: string };
-  linkedin: { clientId: string; clientSecret: string };
-  meta: { appId: string; appSecret: string };
+  linkedin: { clientId: string; clientSecret: string; version: string };
+  meta: { appId: string; appSecret: string; graphVersion: string };
   netlifyToken: string;
   cloudflareApiToken: string;
   cloudflareAccountId: string;
@@ -274,8 +274,13 @@ export function loadConfig(root = process.cwd()): AppConfig {
       linkedin: {
         clientId: envStr('LINKEDIN_CLIENT_ID'),
         clientSecret: envStr('LINKEDIN_CLIENT_SECRET'),
+        version: envStr('LINKEDIN_VERSION', '202610'),
       },
-      meta: { appId: envStr('META_APP_ID'), appSecret: envStr('META_APP_SECRET') },
+      meta: {
+        appId: envStr('META_APP_ID'),
+        appSecret: envStr('META_APP_SECRET'),
+        graphVersion: envStr('META_GRAPH_VERSION', 'v27.0'),
+      },
       netlifyToken: envStr('NETLIFY_AUTH_TOKEN'),
       cloudflareApiToken: envStr('CLOUDFLARE_API_TOKEN'),
       cloudflareAccountId: envStr('CLOUDFLARE_ACCOUNT_ID'),

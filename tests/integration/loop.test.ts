@@ -17,6 +17,7 @@ function makeRuntime(provider = new MockProvider()): { runtime: Runtime; root: s
   config.watchdog.sampleMs = 20;
   config.autonomy.maxConcurrentAgents = 2;
   config.watchdog.reserveBytes = 1; // tests must not be throttled by the host's free RAM
+  config.watchdog.cpuPausePercent = 100; // nor by a busy CI machine
   const runtime = createRuntime({ config, provider });
   return { runtime, root };
 }
@@ -77,6 +78,38 @@ test('loop: one idea becomes a plan, goals and specialist tasks', async () => {
 
   // The mock agent never asks to spend money, so nothing may appear in the queue.
   assert.equal(runtime.approvals.pendingCount(), 0);
+  runtime.close();
+});
+
+test('self-scaling: a met goal is verified, then the next goal is set and decomposed', async () => {
+  const { runtime } = makeRuntime();
+  const company = runtime.store.create({ idea: IDEA, name: 'Scale Co', mission: IDEA });
+  await drain(runtime);
+
+  // Simulate the Engineer's HTTP verification succeeding once the server runs.
+  runtime.store.recordMetric(company.id, 'site_live', 1, 'engineer');
+
+  for (let cycle = 0; cycle < 12; cycle++) {
+    await drain(runtime, 120);
+    const goals = runtime.store.goals(company.id);
+    if (goals.some((goal) => goal.status === 'met') && goals.some((goal) => goal.status === 'open' && goal.seq > 1)) break;
+  }
+
+  const goals = runtime.store.goals(company.id);
+  const met = goals.filter((goal) => goal.status === 'met');
+  const open = goals.filter((goal) => goal.status === 'open');
+
+  assert.ok(met.length >= 1, 'the first goal must be marked met: ' + JSON.stringify(goals.map((g) => [g.title, g.status])));
+  assert.ok(open.length >= 1, 'the CEO must set the next goal');
+  assert.ok(open[0].seq > met[0].seq, 'the new goal follows the met one');
+  assert.ok(goals.length < 10, 'goal creation stays bounded');
+
+  const events = runtime.events.recent({ companyId: company.id, limit: 400 });
+  assert.ok(events.some((event) => event.type === 'goal.met'), 'the completion is recorded');
+  assert.ok(
+    events.some((event) => event.type === 'goal.created') || events.some((event) => event.type === 'plan.created'),
+    'a next goal or a re-plan is recorded',
+  );
   runtime.close();
 });
 

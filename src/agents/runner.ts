@@ -4,6 +4,9 @@ import type { CompanyStore } from '../core/company.ts';
 import type { TaskQueue, TaskRow } from '../core/queue.ts';
 import type { EventLog } from '../core/events.ts';
 import type { ApprovalStore, SpendGuard } from '../core/money.ts';
+import type { IntegrationManager } from '../core/integrations.ts';
+import type { ActionLedger } from '../core/actions.ts';
+import type { RateGovernor } from '../core/rateLimit.ts';
 import type { ChatMessage, LlmProvider } from '../core/llm.ts';
 import type { ToolContext, ToolRegistry } from '../tools/registry.ts';
 import { getRole, type RoleDefinition } from './roles.ts';
@@ -19,6 +22,9 @@ export interface RunnerDeps {
   provider: LlmProvider;
   approvals: ApprovalStore;
   guard: SpendGuard;
+  integrations: IntegrationManager;
+  ledger: ActionLedger;
+  rate: RateGovernor;
   signal: AbortSignal;
   /** Injected for tests; defaults to global fetch. */
   http?: typeof fetch;
@@ -72,6 +78,15 @@ function contextBlock(
   lines.push('COMPANY: ' + (company?.name ?? 'unknown'));
   lines.push('IDEA: ' + (company?.idea ?? ''));
   lines.push('MISSION: ' + (company?.mission ?? ''));
+  const allGoals = deps.store.goals(task.company_id);
+  if (allGoals.length > 0) {
+    lines.push(
+      'GOALS_HISTORY: ' +
+        allGoals
+          .map((entry) => '#' + entry.seq + ' ' + entry.title + ' [' + entry.status + ']')
+          .join(' | '),
+    );
+  }
   if (goal) {
     lines.push('GOAL_ID: ' + goal.id);
     lines.push('GOAL_TITLE: ' + goal.title);
@@ -163,6 +178,9 @@ export async function runTask(task: TaskRow, deps: RunnerDeps): Promise<TaskOutc
     agent: role.role,
     runId,
     approvalId: task.approval_id,
+    integrations: deps.integrations,
+    ledger: deps.ledger,
+    rate: deps.rate,
     signal: deps.signal,
     http: deps.http ?? fetch,
   };

@@ -12,6 +12,7 @@
     { id: 'activity', label: 'Activity' },
     { id: 'tasks', label: 'Tasks' },
     { id: 'approvals', label: 'Approvals' },
+    { id: 'integrations', label: 'Integrations' },
     { id: 'sites', label: 'Sites' },
     { id: 'logs', label: 'Logs' },
     { id: 'settings', label: 'Settings' },
@@ -444,6 +445,87 @@
     return nodes;
   }
 
+  function copyButton(text) {
+    return h('button', {
+      class: 'btn small ghost', type: 'button',
+      onclick: function () {
+        if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { toast('Copied.'); });
+      },
+    }, 'Copy');
+  }
+
+  function integrationCard(item) {
+    var tone = item.connected ? 'ok' : item.configured ? 'warn' : 'bad';
+    var label = item.connected ? 'connected' : item.configured ? 'ready to connect' : 'needs credentials';
+
+    var actionRow = h('div', { class: 'row mt' });
+    if (item.connected) {
+      actionRow.append(h('button', {
+        class: 'btn small danger', type: 'button',
+        onclick: function () { act(post('/api/integrations/' + item.id + '/disconnect'), 'Disconnected ' + item.label + '.'); },
+      }, 'Disconnect'));
+    } else if (item.configured) {
+      actionRow.append(h('button', {
+        class: 'btn small primary', type: 'button',
+        onclick: function () {
+          var win = window.open('', '_blank');
+          post('/api/integrations/' + item.id + '/connect').then(function (res) {
+            if (win) win.location = res.url; else window.location = res.url;
+            toast('Authorize ' + item.label + ' in the new tab.', false);
+          }).catch(function (error) { if (win) win.close(); toast(error.message, true); });
+        },
+      }, 'Connect'));
+      if (item.redirectMode === 'manual') {
+        var paste = h('input', { class: 'note-input', placeholder: 'Paste the full URL you were redirected to (it contains ?code=...)' });
+        var finish = h('button', {
+          class: 'btn small', type: 'button',
+          onclick: function () {
+            finish.disabled = true;
+            act(post('/api/integrations/' + item.id + '/complete', { redirectUrl: paste.value }), item.label + ' connected.')
+              .finally(function () { finish.disabled = false; });
+          },
+        }, 'Finish');
+        actionRow.append(paste, finish);
+      }
+    }
+
+    return h('div', { class: 'card' },
+      h('div', { class: 'spread' },
+        h('h2', { text: item.label }),
+        pill(label, tone)),
+      item.connected
+        ? h('div', { class: 'small muted', text: 'Account: ' + (item.account || 'connected') + (item.expiresAt ? ' - token expires ' + new Date(item.expiresAt).toLocaleString() : '') })
+        : h('div', { class: 'small muted', text: item.configured ? 'Credentials found. Authorize the account to start using it.' : 'Add ' + item.missing.join(', ') + ' to .env, then restart.' }),
+      h('div', { class: 'row mt' },
+        h('span', { class: 'small muted', text: 'Redirect URI' }),
+        h('span', { class: 'mono small', text: item.redirectUri, style: 'overflow-wrap:anywhere' }),
+        copyButton(item.redirectUri)),
+      h('div', { class: 'small muted', style: 'margin-top:6px', text: 'Register this exact URI in ' + item.label + '\u0027s console. ' + (item.redirectMode === 'manual' ? 'This provider requires HTTPS, so use your HTTPS redirect and paste the result back here.' : 'The callback lands on this app.') }),
+      actionRow,
+      h('details', { class: 'mt' },
+        h('summary', { class: 'small', text: 'Setup steps (' + item.setupSteps.length + ')' }),
+        h('ol', { class: 'small muted', style: 'padding-left:18px;margin:8px 0 0' },
+          item.setupSteps.map(function (step) { return h('li', { text: step }); }))),
+      h('details', {},
+        h('summary', { class: 'small', text: 'Scopes and caveats' }),
+        h('div', { class: 'small mono muted', style: 'margin:8px 0;overflow-wrap:anywhere', text: item.scopes.join(' ') }),
+        h('ul', { class: 'small muted', style: 'padding-left:18px;margin:0' },
+          item.caveats.map(function (caveat) { return h('li', { text: caveat }); }))),
+      h('div', { class: 'row mt' },
+        h('a', { class: 'small', href: item.docsUrl, target: '_blank', rel: 'noreferrer', style: 'color:var(--accent)', text: 'Open the developer console' })));
+  }
+
+  function panelIntegrations(data) {
+    var integrations = data.integrations || [];
+    return [
+      h('div', { class: 'card flat' },
+        h('div', { class: 'row' },
+          pill('LOCAL AND PRIVATE', 'info'),
+          h('span', { class: 'small muted', text: 'OAuth runs on this laptop; tokens are encrypted under data/secrets/ and never leave the machine. Nothing is posted, sent or read until you connect an account.' }))),
+      h('div', { class: 'grid two' }, integrations.map(integrationCard)),
+    ];
+  }
+
   function panelSites(data) {
     var nodes = [];
     var sites = data.sites || [];
@@ -549,6 +631,7 @@
       data.tasks.items.map(function (task) { return task.status; }).join(','),
       data.resources.sample ? data.resources.sample.rssBytes : 0,
       data.company ? data.company.name : 'none',
+      (data.integrations || []).map(function (item) { return item.id + ':' + (item.connected ? 1 : 0); }).join(','),
       current.logs ? current.logs.length : -1,
     ].join('|');
     if (signature === current.signature) return;
@@ -560,6 +643,7 @@
       case 'activity': content = panelActivity(data); break;
       case 'tasks': content = panelTasks(data); break;
       case 'approvals': content = panelApprovals(data); break;
+      case 'integrations': content = panelIntegrations(data); break;
       case 'sites': content = panelSites(data); break;
       case 'logs': content = panelLogs(data); break;
       case 'settings': content = panelSettings(data); break;

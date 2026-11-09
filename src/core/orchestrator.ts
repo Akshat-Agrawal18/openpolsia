@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import type { ResourceBudget, AppConfig } from './config.ts';
 import { ResourceMonitor } from './resources.ts';
 import { Watchdog, type WatchdogVerdict } from './watchdog.ts';
@@ -191,6 +192,36 @@ export class Orchestrator {
     }
 
     const goal = store.currentGoal(company.id);
+    if (goal) {
+      this.syncGoalProgress(company.id, goal);
+      const target = goal.target_value;
+      const current = goal.current_value ?? 0;
+      if (
+        target !== null &&
+        target > 0 &&
+        current >= target &&
+        !queue.hasPending(company.id, ['review'])
+      ) {
+        queue.enqueue({
+          companyId: company.id,
+          goalId: goal.id,
+          agent: 'analyst',
+          kind: 'review',
+          title: 'Judge the completed goal',
+          description:
+            'The target for "' + goal.title + '" looks met (' + current + '/' + target +
+            '). Verify the evidence and mark it met only if the evidence supports it.',
+          priority: 75,
+        });
+        this.options.events.emit({
+          companyId: company.id,
+          agent: 'analyst',
+          type: 'cadence.goal_met',
+          message: 'Goal target reached; queued the Analyst to verify it: ' + goal.title,
+        });
+      }
+      this.verifySiteCadence(company);
+    }
     if (!goal) {
       if (!queue.hasPending(company.id, ['next-goal', 'plan'])) {
         queue.enqueue({
@@ -263,6 +294,59 @@ export class Orchestrator {
     }
 
     this.inboxCadence(company);
+  }
+
+  /** Keep goal progress driven by measured metrics, not by agent optimism. */
+  private syncGoalProgress(companyId: string, goal: { id: string; metric: string | null; current_value: number | null }): void {
+    if (!goal.metric) return;
+    const latest = this.options.store
+      .latestMetrics(companyId)
+      .find((metric) => metric.name === goal.metric);
+    if (!latest) return;
+    if (latest.value === (goal.current_value ?? 0)) return;
+    this.options.store.setGoalProgress(goal.id, latest.value);
+    this.options.events.emit({
+      companyId,
+      type: 'goal.progress',
+      message: 'Goal progress from metric ' + goal.metric + ': ' + latest.value,
+      data: { goalId: goal.id, metric: goal.metric, value: latest.value },
+    });
+  }
+
+  /**
+   * If a site has been built but never successfully verified (for example it
+   * was built from the CLI before the server started), ask the Engineer to
+   * check it again, at most every two minutes.
+   */
+  private verifySiteCadence(company: CompanyRow): void {
+    const sitesDir = this.options.config.paths.sitesDir;
+    if (!fs.existsSync(sitesDir)) return;
+    const hasSite = fs
+      .readdirSync(sitesDir)
+      .some((name) => fs.statSync(sitesDir + '/' + name).isDirectory());
+    if (!hasSite) return;
+    const served = this.options.store
+      .latestMetrics(company.id)
+      .find((metric) => metric.name === 'site_live');
+    if (served && served.value >= 1) return;
+    const last = this.options.store.getSetting<string | null>('last_site_verify_at', null);
+    if (last && Date.now() - new Date(last).getTime() < 120_000) return;
+    if (this.options.queue.hasPending(company.id, ['verify-site'])) return;
+    this.options.queue.enqueue({
+      companyId: company.id,
+      agent: 'engineer',
+      kind: 'verify-site',
+      title: 'Verify the built site over HTTP',
+      description: 'Check that the product site is reachable and report the real result.',
+      priority: 65,
+    });
+    this.options.store.setSetting('last_site_verify_at', nowIso());
+    this.options.events.emit({
+      companyId: company.id,
+      agent: 'engineer',
+      type: 'cadence.verify_site',
+      message: 'Site has not been verified over HTTP yet; queued the Engineer.',
+    });
   }
 
   private inboxCadence(company: CompanyRow): void {

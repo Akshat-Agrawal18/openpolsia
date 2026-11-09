@@ -1,0 +1,162 @@
+# OpenPolsia
+
+**Describe a business idea once. A small company of agents plans it, builds it, markets it, answers its inbox, reviews the numbers, and sets the next goal — locally, on your laptop.**
+
+OpenPolsia is an open-source, self-hosted alternative to Polsia.ai. One local Node process, one SQLite file, a dashboard on localhost, and a hard rule that it never spends your money without asking. It is MIT licensed.
+
+![The OpenPolsia dashboard](docs/shots/dashboard-overview.png)
+
+---
+
+## What it does
+
+1. You type one idea in plain English on the local dashboard. That is the only input.
+2. A **CEO** agent turns it into a company plan: positioning, product, market, and 1-3 measurable goals with milestones.
+3. Specialist agents execute the plan without being told each step:
+   - **Engineer** builds a self-contained product site, verifies it over HTTP, and deploys it (local host by default, Netlify free plan when a token is present).
+   - **Marketer** writes launch copy and publishes within strict daily caps.
+   - **Ops** reads, triages and replies to Gmail inside existing threads.
+   - **Analyst** snapshots metrics, judges whether a goal is actually met, and recommends the next experiment.
+4. It keeps going across restarts: SQLite state, a leased task queue, lease recovery, and a supervisor loop that resumes where it stopped.
+5. When a goal is met, the CEO sets the next goal and, after two completed goals, re-plans with a new plan version. It keeps scaling.
+6. Everything is visible in a local dashboard: activity feed, task board, metrics, logs, sites, and a pending-approvals inbox.
+
+## The four guarantees
+
+**Money gate.** Any action that spends money, commits to spending it, or adds a paid plan, domain, ad, API tier or subscription cannot run. It becomes an approval request with the cost, the reason and the free alternatives, and **only that task pauses**; everything else keeps working. Approving unblocks the task exactly once. The guard is code, not a prompt: a spending tool cannot reach its handler without a consumed, task-bound, kind-bound, cost-bounded approval.
+
+**Resource watchdog.** The RAM budget is computed at startup: 40% of system RAM, with a 4 GB reserve, and it never demands more free RAM than the machine had when it started. The process runs with a V8 heap cap, at most 2 agents in parallel (configurable), one build at a time, bounded tool output, and a watchdog that samples RSS, free RAM and CPU every few seconds. It throttles on pressure and resumes after three good samples. On the 15.65 GB development laptop the app idled at **~80 MB RSS** against a ~4.5 GB budget.
+
+**Secrets.** Nothing is hardcoded. Configuration lives in `.env` (gitignored). OAuth tokens are AES-256-GCM encrypted in `data/secrets/` with a locally generated key; they never leave the machine and never reach the browser. Logs and events are redacted before they are written.
+
+**No spam.** Daily send/post caps, a minimum interval between actions, one recipient per reply, replies only inside existing threads, deterministic de-duplication of any post or email that was already sent, and no bulk outreach. X posting is treated as a **money action** because X now bills per post, so it goes through the approval queue like any purchase.
+
+---
+
+## Quick start (5 steps)
+
+1. **Install Node 22.18+** (tested on 24.14). Nothing else: no Docker, no database server, no build step, and **no npm install** — the app has zero runtime dependencies.
+2. **Create your config:**
+   - Windows: `copy .env.example .env`
+   - macOS/Linux: `cp .env.example .env`
+   Then add your DeepSeek key: `DEEPSEEK_API_KEY=...`.
+   No key yet? Set `LLM_MODE=mock` to explore the loop with the deterministic offline provider. It is clearly labelled in the dashboard and never pretends to reason.
+3. **Start everything with one command:**
+   - Windows: `start.bat`
+   - macOS/Linux: `make start`
+   (both call `scripts/start.mjs`, which computes the RAM budget, caps the heap, lowers process priority on Windows, and restarts on crash)
+4. **Open http://127.0.0.1:4319**, type your idea, press **Start the company**.
+5. **Optional:** open **Integrations** and connect Gmail, X, LinkedIn or Instagram with the built-in OAuth wizard. Add a `NETLIFY_AUTH_TOKEN` if you want public deploys.
+
+`npm start` is the same as `make start`. `node src/main.ts doctor` prints the budget, the model status and which integration credentials are present. `node src/main.ts run-once` runs the queue to completion headlessly.
+
+## The dashboard
+
+| Overview | Tasks |
+| --- | --- |
+| ![Overview](docs/shots/dashboard-overview.png) | ![Tasks](docs/shots/dashboard-tasks.png) |
+| Current goal with real progress from metrics, plan, goal history, agent runs, company memory, and a live resource panel showing RSS against the budget, free RAM, CPU and why the watchdog is holding back. | A board across queued, running, awaiting approval, paused and finished, with run-now, pause and retry. |
+
+| Approvals | Integrations |
+| --- | --- |
+| ![Approvals](docs/shots/dashboard-approvals.png) | ![Integrations](docs/shots/dashboard-integrations.png) |
+| Every spending request with cost, recurring flag, reason, free alternatives, and approve/reject with an audit note. | Per-provider OAuth wizard: exact redirect URI to paste into the provider console, setup steps, scopes, caveats, connect/disconnect, and a paste flow for LinkedIn (which forbids loopback redirects). |
+
+The Engineer's output is a real page, served by the same local server at `/sites/<slug>/`:
+
+![Generated product site](docs/shots/site-sable-labs.png)
+
+Screenshots above were produced in `LLM_MODE=mock` so they are reproducible without spending a token; the offline badge in the header says so explicitly.
+
+## How it works
+
+    idea ──► CEO plan ──► goals ──► decomposition ──► specialist tasks
+                     ▲                                      │
+                     │                                      ▼
+              review / re-plan ◄── metrics ◄── agent runs (bounded tool loop)
+                     ▲                                      │
+                     └──────────── supervisor tick ◄────────┘
+
+- One supervisor timer per process. Each tick samples resources, recovers expired task leases, does cadence work (plan, decompose, review, verify site, inbox poll) and dispatches up to the concurrency ceiling.
+- Tasks are claimed inside a `BEGIN IMMEDIATE` transaction with a lease; every model turn renews the lease. A crash simply lets the lease expire and the task is requeued, so recovery needs no signal handling.
+- Every agent run is a bounded tool loop: a step cap, a token budget, a wall-clock deadline, a strict final JSON report, and one repair attempt.
+- External side effects (email sent, post published, deployment) go through an action ledger with a deterministic de-dupe key, so a retried task never sends twice.
+- Goal progress comes from measured metrics, not from what an agent claims. A goal is marked met only with evidence, and the CEO then sets the next one.
+
+## Repository layout
+
+    src/core/          config, SQLite, migrations, queue, orchestrator, watchdog,
+                       resources, money gate, approvals, LLM client, rate limits, events
+    src/agents/        role prompts + the bounded tool-loop runner
+    src/tools/         tool registry (role allowlists, money chokepoint) and tools
+    src/integrations/  Gmail, X, LinkedIn, Instagram, deploy, zip, OAuth, token store
+    src/dashboard/     dependency-free HTML/CSS/JS
+    src/app.ts         loopback HTTP API, CSRF, OAuth callbacks, static hosting
+    src/main.ts        serve | doctor | seed | tick | run-once
+    tests/             unit + integration, fully offline (45 tests)
+    docs/              rea analysis, spec, plan, decisions, integrations research, shots
+    rea-base/          upstream base framework clone (not committed; see docs/decisions.md)
+
+## Integrations
+
+| Provider | State in the app | What you need | Cost |
+| --- | --- | --- | --- |
+| DeepSeek | Full client: OpenAI-compatible chat, tool calls, retries, timeouts, token accounting | `DEEPSEEK_API_KEY` and a funded balance | Pay-as-you-go, no free tier |
+| Gmail | Read, thread parse, triage (archive/read/star), threaded reply with MIME + base64url | Google Cloud project, Desktop OAuth client | Free under quotas; Testing mode expires refresh tokens weekly |
+| X | OAuth 2.0 PKCE, post and reply, 429 handling, local de-dupe | X developer app (public client) | **Paid per post — gated** |
+| LinkedIn | 3-legged OAuth with code paste, member posts via `/rest/posts` | LinkedIn app with "Share on LinkedIn" | Free; reconnect every 60 days |
+| Instagram | Container + publish flow, refuses to run without a public HTTPS image | Meta app + Instagram professional account | Free; needs a public image host |
+| Local host | Every built site is served at `/sites/<slug>/` | Nothing | Free |
+| Netlify | Create site + zip upload on the free plan | `NETLIFY_AUTH_TOKEN` | Free plan |
+| Cloudflare Pages / GitHub Pages | **TODO**, deliberately not half-built: Cloudflare's upload fields are unverified and GitHub Pages terms forbid commercial use | — | — |
+
+The dashboard wizard shows the exact redirect URI to register and the scopes requested. OAuth requires the operator's own free developer apps — shipping a shared client secret in an open-source repo would be a leak.
+
+## Configuration
+
+All settings live in `.env`; every one has a safe default. The important ones:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `LLM_MODE` | `deepseek` | `deepseek` or `mock` (offline, labelled) |
+| `LLM_MODEL` / `LLM_MODEL_STRATEGY` | `deepseek-flash` | model for specialists / CEO and Analyst |
+| `PORT` | `4319` | dashboard + API + OAuth callback |
+| `RAM_CAP_PERCENT` | `40` | hard ceiling on the app's RAM |
+| `FREE_RAM_RESERVE_GB` | `4` | reserve kept for the rest of the laptop |
+| `CPU_PAUSE_PERCENT` | `75` | watchdog pauses dispatch above this |
+| `MAX_CONCURRENT_AGENTS` | `2` | parallel agents (lowered automatically when RAM is tight) |
+| `MAX_AGENT_STEPS` | `8` | tool-loop step cap per task |
+| `SPEND_HARD_LIMIT_USD` | `100` | above this, a spend is refused outright, not queued |
+| `DAILY_EMAIL_SEND_CAP` / `DAILY_SOCIAL_POST_CAP` | `20` / `5` | anti-spam caps |
+| `REVIEW_INTERVAL_HOURS` | `6` | periodic review cadence |
+
+## Testing
+
+    npm test            # 45 node:test cases, no network, no credentials
+    npm run test:unit
+    npm run test:integration
+    node src/main.ts doctor
+
+The suite covers the budget maths, watchdog hysteresis, atomic claims and lease recovery, approval single-use semantics, out-of-policy refusal, the full idea -> plan -> site -> content pipeline, site traversal safety and honest HTTP verification, the Netlify request shape, ZIP structure, encryption and token storage, PKCE, Gmail MIME/threading and parsing, X/LinkedIn/Instagram request contracts, rate caps, goal-met scaling, and the HTTP API with CSRF enforcement. Nothing touches a real inbox, account or model.
+
+## Known limits and TODO
+
+- **Cloudflare Pages and GitHub Pages deploys** are not implemented (see the table above). Netlify and the local host are.
+- **Instagram** cannot publish without a publicly reachable HTTPS image; the tool refuses rather than fakes it.
+- **LinkedIn** has no refresh token without Marketing Developer Platform approval, so the wizard asks you to reconnect every 60 days.
+- **Gmail** in Testing mode expires refresh tokens after 7 days; the dashboard surfaces the failure and the fix.
+- **X** requires per-post approval because it bills per request.
+- **A single company per instance.** Multi-company is a schema field away but not exposed.
+- **No auth beyond loopback.** The server binds 127.0.0.1, rejects unknown Host headers, and requires a CSRF token for mutations. Do not expose it to a network without adding authentication.
+- `node:sqlite` is still flagged experimental by Node; it is the same primitive the rea base framework uses, and it is isolated behind one small data layer.
+- The offline mock provider is a template engine for tests and demos, not a model. The dashboard always labels it.
+
+## Relationship to rea
+
+This project is built on the MIT-licensed [rea](https://github.com/morluto/rea) framework, cloned into `rea-base/` and analysed in [docs/rea-analysis.md](docs/rea-analysis.md). rea is an MCP/CLI reverse-engineering tool server, so its reusable value is infrastructure discipline rather than orchestration: the `node:sqlite` access pattern, owned-process supervision with bounded output and deadlines, structured error contracts, explicit config budgets, and test-lane organisation. The business layer (agents, queue, approvals, dashboard, OAuth) is new; the decisions and what was deliberately not vendored are recorded in [docs/decisions.md](docs/decisions.md).
+
+Other documents: [spec](docs/spec.md), [plan](docs/plan.md), [verified API research](docs/integrations-research.md).
+
+## Licence
+
+MIT © 2026 Akshat Agrawal. See [LICENSE](LICENSE).

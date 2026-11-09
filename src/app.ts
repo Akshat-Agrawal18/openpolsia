@@ -239,6 +239,73 @@ export async function startApp(
       return;
     }
 
+    if (method === 'GET' && pathname === '/api/integrations') {
+      sendJson(res, 200, { integrations: runtime.integrations.statuses() });
+      return;
+    }
+
+    const integrationAction = pathname.match(/^\/api\/integrations\/([a-z]+)\/(connect|complete|disconnect)$/);
+    if (method === 'POST' && integrationAction) {
+      const [, id, action] = integrationAction;
+      const body = action === 'connect' ? {} : await readJson(req);
+      try {
+        if (action === 'connect') {
+          const { url } = runtime.integrations.start(id as 'google' | 'x' | 'linkedin' | 'meta');
+          sendJson(res, 200, { url });
+          return;
+        }
+        if (action === 'disconnect') {
+          runtime.integrations.disconnect(id as 'google' | 'x' | 'linkedin' | 'meta');
+          sendJson(res, 200, { integrations: runtime.integrations.statuses() });
+          return;
+        }
+        const status = await runtime.integrations.complete(id as 'google' | 'x' | 'linkedin' | 'meta', {
+          code: typeof body.code === 'string' ? body.code : undefined,
+          state: typeof body.state === 'string' ? body.state : undefined,
+          redirectUrl: typeof body.redirectUrl === 'string' ? body.redirectUrl : undefined,
+        });
+        sendJson(res, 200, { integration: status });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        sendJson(res, 400, { error: 'integration_failed', message });
+      }
+      return;
+    }
+
+    const callbackMatch = pathname.match(/^\/oauth\/([a-z]+)\/callback$/);
+    if (method === 'GET' && callbackMatch) {
+      const id = callbackMatch[1] as 'google' | 'x' | 'linkedin' | 'meta';
+      try {
+        const status = await runtime.integrations.complete(id, {
+          code: url.searchParams.get('code') ?? undefined,
+          state: url.searchParams.get('state') ?? undefined,
+        });
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+        res.end(
+          '<!doctype html><meta charset="utf-8"><title>Connected</title>' +
+            '<body style="font-family:system-ui;background:#0b0f14;color:#e8eef5;padding:40px">' +
+            '<h1 style="font-size:20px">Connected ' +
+            status.label +
+            '</h1><p style="color:#8494a6">Account: ' +
+            (status.account ?? 'connected') +
+            '. You can close this tab and return to the OpenPolsia dashboard.</p>' +
+            '<p><a style="color:#4d8dff" href="/#integrations">Open the dashboard</a></p>',
+        );
+        return;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        res.writeHead(400, { 'content-type': 'text/html; charset=utf-8' });
+        res.end(
+          '<!doctype html><meta charset="utf-8"><title>Connection failed</title>' +
+            '<body style="font-family:system-ui;background:#0b0f14;color:#e8eef5;padding:40px">' +
+            '<h1 style="font-size:20px">Connection failed</h1><p style="color:#f2626b">' +
+            message.replace(/[<>&]/g, '') +
+            '</p><p><a style="color:#4d8dff" href="/#integrations">Back to the dashboard</a></p>',
+        );
+        return;
+      }
+    }
+
     if (method === 'POST' && pathname === '/api/company') {
       const body = await readJson(req);
       const idea = typeof body.idea === 'string' ? body.idea.trim() : '';

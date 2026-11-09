@@ -310,16 +310,21 @@ export class CompanyStore {
 
   metricSeries(companyId: string, name: string, limit = 50): MetricRow[] {
     return this.db
-      .prepare('SELECT * FROM metrics WHERE company_id = ? AND name = ? ORDER BY id DESC LIMIT ?')
+      .prepare('SELECT * FROM metrics WHERE company_id = ? AND name = ? ORDER BY rowid DESC LIMIT ?')
       .all(companyId, name, limit) as unknown as MetricRow[];
   }
 
+  /**
+   * Latest value per metric name. Ordering must use rowid: metric ids are
+   * random strings, so MAX(id) would return an arbitrary row, not the newest.
+   */
   latestMetrics(companyId: string): Array<{ name: string; value: number; at: string }> {
     return this.db
       .prepare(
         `SELECT m.name AS name, m.value AS value, m.at AS at FROM metrics m
-         JOIN (SELECT name, MAX(id) AS max_id FROM metrics WHERE company_id = ? GROUP BY name) latest
-           ON m.id = latest.max_id`,
+         JOIN (
+           SELECT name, MAX(rowid) AS max_rowid FROM metrics WHERE company_id = ? GROUP BY name
+         ) latest ON m.rowid = latest.max_rowid`,
       )
       .all(companyId) as unknown as Array<{ name: string; value: number; at: string }>;
   }

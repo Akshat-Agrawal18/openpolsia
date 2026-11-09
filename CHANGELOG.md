@@ -3,6 +3,56 @@
 All notable changes to OpenPolsia. One section per build stage; the project
 follows a stage-gated process (see docs/plan.md).
 
+## Stage 6 - Self-scaling loop (2026-11-09)
+
+### Added
+- Metric-driven goal progress: the supervisor syncs the current goal's value
+  from the newest metric (fixed a real bug where `MAX(id)` on random text ids
+  returned an arbitrary row; ordering now uses rowid).
+- Goal judgement: when the target is reached, an Analyst review is queued
+  immediately instead of waiting for the periodic cadence; the Analyst marks
+  the goal met only with evidence.
+- Next goal: the CEO sets a staged next goal (content wave, then early-access
+  conversations), and after two completed goals re-plans with a new plan
+  version (`company.set_plan`).
+- Site verification cadence: a site that was built but never verified over HTTP
+  is re-checked at most every two minutes, and again on every server restart.
+- Guardrails: goal history capped at 24 with an explicit refusal, task creation
+  capped at 6 per call and 40 open, follow-ups capped at 3 per run.
+- Tests: self-scaling integration (goal met -> next goal -> decomposition),
+  goal-progress sync, and the 24-goal guardrail. Suite now 45 tests.
+
+### Decisions
+- Progress is measured, not asserted (D-017).
+
+## Stage 5 - Gmail and social integrations (2026-11-09)
+
+### Added
+- OAuth 2.0 manager (`src/core/integrations.ts`, `src/integrations/oauth.ts`,
+  `providers.ts`): PKCE S256, loopback callbacks, a paste-the-redirect flow for
+  LinkedIn (which requires HTTPS), state validation, token exchange, account
+  lookup, transparent refresh 2 minutes before expiry, and disconnect.
+- Encrypted token store: AES-256-GCM with a locally generated key, atomic
+  writes, one record per provider, never exposed to the browser.
+- Gmail client and tools: list/read with part decoding, RFC 2822 MIME with
+  threading headers, base64url raw sends, label triage. Reply-only-in-thread,
+  single recipient, daily cap and de-duplication enforced.
+- Social clients and tools: X (`POST /2/tweets`, replies, 429/duplicate
+  handling), LinkedIn (`/rest/posts` with `LinkedIn-Version`), Instagram
+  (container + publish, refuses without a public HTTPS image), plus
+  `social.status`.
+- Rate governor: daily email/social caps and per-platform minimum intervals,
+  backed by the action ledger.
+- X posts are routed through the money gate because X bills per post.
+- Dashboard Integrations wizard and `/oauth/:provider/callback` handling.
+- Tests: crypto round-trip and tamper rejection, token store encryption,
+  PKCE/authorize URL, token exchange and refresh, Gmail MIME/parse/send,
+  X/LinkedIn/Instagram contracts, manager start/complete/refresh, rate caps,
+  and the X money-gate path. Suite now 42 tests at this stage.
+
+### TODO
+- Cloudflare Pages upload (unverified API) and GitHub Pages (terms).
+
 ## Stage 4 - Engineer and Marketer (2026-11-09)
 
 ### Added

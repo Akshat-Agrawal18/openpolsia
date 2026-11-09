@@ -157,6 +157,13 @@ export function registerCompanyTools(registry: ToolRegistry): void {
     async handler(rawArgs, ctx): Promise<ToolResult> {
       const goalArgs = requireObject(rawArgs, 'goal');
       const rationale = requireString(rawArgs, 'rationale', { max: 1200, min: 3 });
+      const existing = ctx.store.goals(ctx.companyId);
+      if (existing.length >= 24) {
+        throw new ToolInputError(
+          'Refusing to add goal #' + (existing.length + 1) + ': the company already has 24 goals. ' +
+            'A human should review the strategy before more goals are created.',
+        );
+      }
       const goal = parseGoal(goalArgs, 0);
       const plan = ctx.store.plan(ctx.companyId);
       const row = ctx.store.addGoal(ctx.companyId, goal, plan?.id ?? null);

@@ -38,6 +38,9 @@ function context(runtime: Runtime, agent: string): ToolContext {
     agent,
     runId: 'run_site_test',
     approvalId: null,
+    integrations: runtime.integrations,
+    ledger: runtime.ledger,
+    rate: runtime.rate,
     signal: new AbortController().signal,
     http: fetch,
   };
