@@ -143,8 +143,8 @@ plans(id, company_id, version, document_json, rationale, created_at)
 goals(id, company_id, plan_id, seq, title, description, metric, target_value,
       status, created_at, met_at)
 milestones(id, goal_id, title, description, status, due_at, created_at)
-tasks(id, company_id, goal_id, agent, title, description, status, priority,
-      attempts, max_attempts, next_run_at, lease_until, approval_id,
+tasks(id, company_id, goal_id, agent, kind, title, description, status,
+      priority, attempts, max_attempts, next_run_at, lease_until, approval_id,
       result_json, error, created_at, updated_at, finished_at)
 agent_runs(id, company_id, task_id, agent, model, status, steps,
            tokens_in, tokens_out, started_at, ended_at, error)
@@ -155,6 +155,7 @@ approvals(id, company_id, task_id, agent, kind, title, description,
 metrics(id, company_id, at, name, value, source, meta_json)
 actions(id, company_id, kind, dedupe_key, status, external_id, created_at)
 oauth_accounts(provider, account, scopes, expires_at, created_at, updated_at)
+deployments(id, company_id, slug, provider, url, status, external_id, meta_json, created_at)
 settings(key, value)             -- runtime tunables that survive restart
 schema_migrations(version, applied_at)
 ```

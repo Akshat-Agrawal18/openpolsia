@@ -91,6 +91,8 @@ export interface ResourceBudget {
   budgetBytes: number;
   /** budget adjusted down when the machine is already busy right now */
   effectiveBytes: number;
+  /** reserve actually enforced: never more than the free RAM we started with */
+  effectiveReserveBytes: number;
   heapLimitMb: number;
   conservative: boolean;
   concurrency: number;
@@ -302,6 +304,7 @@ export function computeBudget(
   const budget = Math.max(256 * MIB, Math.min(cap, total - reserve));
   const headroom = Math.max(256 * MIB, free - 768 * MIB);
   const effective = Math.max(256 * MIB, Math.min(budget, headroom));
+  const effectiveReserveBytes = Math.max(256 * MIB, Math.min(reserve, free));
   const conservative = free < reserve;
   const concurrency = conservative
     ? 1
@@ -314,6 +317,7 @@ export function computeBudget(
     capBytes: cap,
     budgetBytes: budget,
     effectiveBytes: effective,
+    effectiveReserveBytes,
     heapLimitMb: Math.max(256, Math.floor(effective / MIB)),
     conservative,
     concurrency,

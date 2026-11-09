@@ -3,6 +3,55 @@
 All notable changes to OpenPolsia. One section per build stage; the project
 follows a stage-gated process (see docs/plan.md).
 
+## Stage 4 - Engineer and Marketer (2026-11-09)
+
+### Added
+- Site builder (`src/tools/siteTools.ts`, `src/integrations/siteTemplate.ts`):
+  `site.build` renders a self-contained, responsive HTML/CSS product page from
+  real copy; `site.verify` checks the files and fetches the page over HTTP and
+  reports failures instead of assuming success; `site.deploy` records a
+  deployment and reuses identical builds.
+- Free hosting: the app serves each company site at `/sites/<slug>/` (default
+  deploy target, no credentials), plus a Netlify free-plan adapter
+  (`src/integrations/deploy.ts`) using the documented create-site + zip-deploy
+  API. A zero-dependency ZIP writer (STORE method, CRC-32) lives in
+  `src/integrations/zip.ts` and is covered by tests.
+- Marketer tool `content.draft` writes real launch copy to
+  `workspace/content/` with frontmatter; nothing is published by it.
+- Engineering flow: build -> verify -> deploy, with the verification result
+  deciding whether the task reports done or blocked.
+- Deployments table (schema v2), Sites panel on the dashboard, content-draft
+  list, and a demo helper `scripts/demo-approvals.mjs` that exercises the
+  money gate with two concrete requests.
+- Tests: 28 total, adding site build/traversal safety, honest verification,
+  deployment recording and reuse, Netlify request shape against a fake server,
+  ZIP structure and content drafting.
+
+### Decisions
+- Local hosting is the default deployment; GitHub Pages is not implemented
+  because its terms disallow commercial use (D-015).
+
+### TODO
+- Cloudflare Pages direct upload (API fields unverified) and GitHub Pages.
+
+## Stage 3 - Dashboard (2026-11-09)
+
+### Added
+- Full local dashboard (`src/dashboard/`): overview with plan, goal progress,
+  metrics, agent runs and company memory; activity feed; task board with
+  run/pause/retry; approvals inbox with cost, reason, alternatives and
+  approve/reject; sites; logs; settings. Vanilla JS, no build step, no CDN.
+- Live resource panel (process RSS vs budget, free RAM, CPU, watchdog state and
+  the reason it is holding back), model badge that flags offline mock mode, and
+  a company-creation hero.
+- Hash routing so every panel is deep-linkable; state polling every 2 s with
+  signature-based re-render and scroll preservation.
+- Watchdog corrected to enforce a reserve no larger than the free RAM at
+  startup, so other applications cannot starve the loop forever.
+- Screenshots in `docs/shots/`.
+- `scripts/start.mjs` budget-aware launcher, `start.bat` and `Makefile`
+  verified against the live app (RSS ~79 MB, watchdog ok, 2 agents).
+
 ## Stage 2 - Core (2026-11-09)
 
 ### Added

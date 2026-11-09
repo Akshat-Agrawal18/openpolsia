@@ -8,11 +8,36 @@
   <link rel="stylesheet" href="/assets/styles.css" />
 </head>
 <body>
-  <main id="app">
-    <h1>OpenPolsia</h1>
-    <p class="muted">Stage 2 shell. The full dashboard (activity feed, task board, metrics, approvals inbox, OAuth wizard) lands in Stage 3.</p>
-    <pre id="state">loading...</pre>
-  </main>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <div>
+          <div class="brand-name">OpenPolsia</div>
+          <div class="brand-sub" id="brandSub">local company OS</div>
+        </div>
+      </div>
+      <nav id="nav" aria-label="Sections"></nav>
+      <div class="sidebar-foot">
+        <div class="company-mini" id="companyMini">No company yet</div>
+        <button class="btn ghost small" id="tickBtn" type="button" title="Run one supervisor pass now">Run tick</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-title">
+          <h1 id="companyTitle">OpenPolsia</h1>
+          <p id="companyMission" class="muted">Describe an idea once. The company plans, builds, markets and reports.</p>
+        </div>
+        <div class="topstats" id="topstats"></div>
+      </header>
+
+      <section id="view" class="view" aria-live="polite"></section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast" role="status"></div>
   <script src="/assets/app.js"></script>
 </body>
 </html>

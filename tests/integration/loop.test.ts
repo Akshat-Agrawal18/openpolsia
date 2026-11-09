@@ -56,6 +56,25 @@ test('loop: one idea becomes a plan, goals and specialist tasks', async () => {
   assert.ok(events.some((event) => event.type === 'plan.created'));
   assert.ok(events.some((event) => event.type === 'tasks.created'));
 
+  // The Engineer really wrote a site, and the Marketer really wrote copy.
+  // The CEO renames the company during planning, so discover the slug from disk.
+  const siteDirs = fs
+    .readdirSync(runtime.config.paths.sitesDir)
+    .filter((name) => fs.statSync(path.join(runtime.config.paths.sitesDir, name)).isDirectory());
+  assert.equal(siteDirs.length, 1, 'exactly one site directory: ' + siteDirs.join(', '));
+  const slug = siteDirs[0];
+  assert.match(slug, /^[a-z0-9-]+$/);
+  const html = fs.readFileSync(path.join(runtime.config.paths.sitesDir, slug, 'index.html'), 'utf8');
+  const currentName = runtime.store.active()!.name;
+  assert.ok(html.includes(currentName), 'site mentions the current company name: ' + currentName);
+  assert.match(html, /<title>/);
+
+  const deployments = runtime.db.prepare('SELECT * FROM deployments').all() as Array<{ url: string }>;
+  assert.ok(deployments.length >= 1, 'engineer must record a deployment');
+  assert.ok(deployments[0].url.includes('/sites/' + slug + '/'));
+  const contentFiles = fs.readdirSync(runtime.config.paths.contentDir);
+  assert.ok(contentFiles.length >= 1, 'marketer must write a content draft');
+
   // The mock agent never asks to spend money, so nothing may appear in the queue.
   assert.equal(runtime.approvals.pendingCount(), 0);
   runtime.close();

@@ -11,6 +11,7 @@ import { Orchestrator } from './core/orchestrator.ts';
 import { createProvider, type LlmProvider } from './core/llm.ts';
 import { ToolRegistry } from './tools/registry.ts';
 import { registerCompanyTools } from './tools/companyTools.ts';
+import { registerSiteTools } from './tools/siteTools.ts';
 
 export interface RuntimeOptions {
   root?: string;
@@ -51,10 +52,16 @@ export function createRuntime(options: RuntimeOptions = {}): Runtime {
   const guard = new SpendGuard(approvals, config.guards);
   const budget = computeBudget(config);
   const monitor = new ResourceMonitor({ budget, watchdog: config.watchdog });
-  const watchdog = new Watchdog(config.watchdog);
+  // The watchdog never demands more headroom than the laptop had when we
+  // started: if other apps already hold RAM, that is not our usage to police.
+  const watchdog = new Watchdog({
+    ...config.watchdog,
+    reserveBytes: budget.effectiveReserveBytes,
+  });
 
   const registry = new ToolRegistry();
   registerCompanyTools(registry);
+  registerSiteTools(registry);
 
   const provider = options.provider ?? createProvider(config.llm);
 

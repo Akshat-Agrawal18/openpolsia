@@ -9,7 +9,7 @@ import path from 'node:path';
 
 export type Db = DatabaseSync;
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 
 const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -173,12 +173,25 @@ CREATE TABLE IF NOT EXISTS settings (
   updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS deployments (
+  id TEXT PRIMARY KEY,
+  company_id TEXT NOT NULL,
+  slug TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  url TEXT NOT NULL,
+  status TEXT NOT NULL,
+  external_id TEXT,
+  meta_json TEXT,
+  created_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_tasks_ready ON tasks(status, next_run_at);
 CREATE INDEX IF NOT EXISTS idx_tasks_company ON tasks(company_id, status);
 CREATE INDEX IF NOT EXISTS idx_events_at ON events(company_id, id);
 CREATE INDEX IF NOT EXISTS idx_metrics_company ON metrics(company_id, name, at);
 CREATE INDEX IF NOT EXISTS idx_approvals_status ON approvals(status, requested_at);
 CREATE INDEX IF NOT EXISTS idx_runs_company ON agent_runs(company_id, started_at);
+CREATE INDEX IF NOT EXISTS idx_deployments_slug ON deployments(company_id, slug, created_at);
 `;
 
 /** Open (and create if needed) the database, apply pragmas and migrations. */

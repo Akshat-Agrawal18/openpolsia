@@ -5,6 +5,20 @@ If a decision is reversed, add a new entry rather than editing history.
 
 ---
 
+## D-015 - Deploy targets: local first, Netlify second, GitHub Pages rejected
+
+**Context.** The product site needs a free host. GitHub Pages terms prohibit
+commercial use, and Cloudflare Pages' direct-upload REST fields are not
+documented well enough to ship unverified.
+**Decision.** The app serves company sites itself at `/sites/<slug>/` (a real
+deployment, zero credentials) and implements the Netlify free-plan API
+(create site, upload zip) behind `NETLIFY_AUTH_TOKEN`. Netlify is exercised in
+tests against a fake server. Cloudflare Pages and GitHub Pages are documented
+TODOs, not half-built adapters.
+**Cost.** Remote deploys require one token; the default demo is localhost-only.
+
+---
+
 ## D-013 - X posting is a money action, so it goes through the approval queue
 
 **Context.** As of the researched docs, X is pay-per-use: roughly $0.015 per

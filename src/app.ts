@@ -344,6 +344,7 @@ export async function startApp(
   const address = server.address();
   const actualPort = typeof address === 'object' && address ? address.port : port;
   boundPort = actualPort;
+  runtime.config.server.port = actualPort;
   const url = 'http://' + host + ':' + actualPort;
 
   return {

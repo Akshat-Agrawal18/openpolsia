@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import type { ResourceBudget } from './config.ts';
 import type { Runtime } from '../runtime.ts';
 import type { TaskRow } from './queue.ts';
@@ -44,6 +46,61 @@ export function buildState(runtime: Runtime): Record<string, unknown> {
   const verdict = runtime.watchdog.last;
   const metrics = company ? runtime.store.latestMetrics(company.id) : [];
   const notes = company ? runtime.store.notes(company.id, 15) : [];
+
+  const sitesDir = runtime.config.paths.sitesDir;
+  const deployments = company
+    ? (runtime.db
+        .prepare('SELECT * FROM deployments WHERE company_id = ? ORDER BY created_at DESC')
+        .all(company.id) as Array<Record<string, unknown>>)
+    : [];
+  const sites = fs.existsSync(sitesDir)
+    ? fs
+        .readdirSync(sitesDir)
+        .filter((name) => {
+          try {
+            return fs.statSync(path.join(sitesDir, name)).isDirectory();
+          } catch {
+            return false;
+          }
+        })
+        .map((slug) => {
+          const dir = path.join(sitesDir, slug);
+          const index = path.join(dir, 'index.html');
+          const size = fs.existsSync(index) ? fs.statSync(index).size : 0;
+          const latest = deployments.find((deployment) => deployment.slug === slug) ?? null;
+          return {
+            slug,
+            url: 'http://' + runtime.config.server.host + ':' + runtime.config.server.port + '/sites/' + slug + '/',
+            bytes: size,
+            modifiedAt: fs.existsSync(index) ? fs.statSync(index).mtime.toISOString() : null,
+            deployment: latest
+              ? {
+                  provider: latest.provider,
+                  url: latest.url,
+                  status: latest.status,
+                  at: latest.created_at,
+                }
+              : null,
+          };
+        })
+    : [];
+  const contentDir = runtime.config.paths.contentDir;
+  const content = fs.existsSync(contentDir)
+    ? fs
+        .readdirSync(contentDir)
+        .filter((name) => name.endsWith('.md'))
+        .sort()
+        .slice(-12)
+        .reverse()
+        .map((name) => {
+          const file = path.join(contentDir, name);
+          return {
+            name,
+            bytes: fs.existsSync(file) ? fs.statSync(file).size : 0,
+            modifiedAt: fs.existsSync(file) ? fs.statSync(file).mtime.toISOString() : null,
+          };
+        })
+    : [];
 
   return {
     app: {
@@ -129,6 +186,8 @@ export function buildState(runtime: Runtime): Record<string, unknown> {
     },
     metrics,
     notes,
+    sites,
+    content,
     events: events.map((event) => ({
       id: event.id,
       at: event.at,

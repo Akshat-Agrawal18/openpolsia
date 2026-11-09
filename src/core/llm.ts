@@ -377,8 +377,12 @@ export class MockProvider implements LlmProvider {
       );
     }
 
+    const toolMessages = request.messages.filter((message) => message.role === 'tool');
+    const lastToolText = toolMessages.length > 0 ? toolMessages[toolMessages.length - 1].content ?? '' : '';
+    const lastToolOk = lastToolText.indexOf('"ok":true') !== -1;
+
     if (kind === 'build-site' && role === 'engineer') {
-      if (!toolResult) {
+      if (toolMessages.length === 0) {
         if (!toolNames.has('site.build')) {
           return finalAnswer(
             'blocked',
@@ -387,20 +391,51 @@ export class MockProvider implements LlmProvider {
           );
         }
         return callTool('site.build', {
-          headline: 'A better way to get the result you actually want',
-          subheadline: 'Built by OpenPolsia from the operator idea.',
+          headline: 'Turn handwritten lecture notes into a study plan that actually sticks',
+          subheadline:
+            'Paste your notes, get a spaced-repetition deck with cards scheduled for the days you need to review them.',
           sections: [
-            { heading: 'The problem', body: 'The work is slow, manual and easy to get wrong.' },
-            { heading: 'The fix', body: 'A focused product that removes the busywork in one step.' },
+            {
+              heading: 'The problem',
+              body: 'Lecture notes are written once and read once. Re-reading feels productive and is one of the weakest ways to remember anything.',
+            },
+            {
+              heading: 'What it does',
+              body: 'It splits your notes into atomic questions, then schedules each one on a spaced-repetition curve so you review exactly what you are about to forget.',
+            },
+            {
+              heading: 'Who it is for',
+              body: 'Students with dense handwritten notes and an exam in six weeks, who would rather study thirty focused cards than reread a hundred pages.',
+            },
           ],
           cta: 'Get early access',
         });
       }
-      return finalAnswer('done', 'Product site built and served locally', 'Static site generated and verified under workspace/sites/.');
+      if (toolMessages.length === 1) {
+        if (!toolNames.has('site.verify')) {
+          return finalAnswer('blocked', 'Cannot verify the site: site.verify is unavailable', 'Files may exist; no verification was possible.');
+        }
+        return callTool('site.verify', {});
+      }
+      if (toolMessages.length === 2) {
+        if (!toolNames.has('site.deploy')) {
+          return finalAnswer('blocked', 'Cannot deploy the site: site.deploy is unavailable', 'The files exist locally; no deployment was made.');
+        }
+        return callTool('site.deploy', { provider: 'local' });
+      }
+      const verifyOk =
+        toolMessages.length >= 2 ? (toolMessages[1].content ?? '').indexOf('"ok":true') !== -1 : false;
+      return finalAnswer(
+        verifyOk ? 'done' : 'blocked',
+        verifyOk ? 'Product site built, verified and deployed on the local host' : 'Site deployed locally but HTTP verification failed',
+        verifyOk
+          ? 'Static site generated under workspace/sites/, served by the local host, verified over HTTP, and recorded as a deployment.'
+          : 'The files were written and a local deployment was recorded, but the site is not reachable over HTTP. Start the server, then run site.verify again.',
+      );
     }
 
     if ((kind === 'write-content' || kind === 'publish-social') && role === 'marketer') {
-      if (!toolResult) {
+      if (toolMessages.length === 0) {
         if (!toolNames.has('content.draft')) {
           return finalAnswer(
             'blocked',
@@ -409,11 +444,18 @@ export class MockProvider implements LlmProvider {
           );
         }
         return callTool('content.draft', {
+          kind: 'launch-post',
           title: 'Launch: ' + goalTitle,
-          body: 'We are building in public. The first version of the product site is live and we are looking for early users.',
+          body:
+            'We are building in public. The first version of the product site is live, and we are looking for ten students to try it this week.\n\n' +
+            'The idea is simple: handwritten notes in, a spaced-repetition plan out. No account needed to look at the page.',
         });
       }
-      return finalAnswer('done', 'Launch content drafted', 'Saved to workspace/content/ for review and publishing.');
+      return finalAnswer(
+        lastToolOk ? 'done' : 'blocked',
+        lastToolOk ? 'Launch content drafted' : 'Content draft failed',
+        lastToolOk ? 'Saved to workspace/content/ for review and publishing. Nothing has been posted.' : 'Nothing was saved.',
+      );
     }
 
     if (role === 'ops') {
