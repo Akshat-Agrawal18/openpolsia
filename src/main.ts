@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
-import { loadConfig, computeBudget, ensureDirectories, formatBytes } from './core/config.ts';
+import { loadConfig, computeBudget, ensureDirectories, formatBytes, freeMemory } from './core/config.ts';
 import { createRuntime, type Runtime } from './runtime.ts';
 import { QuietHours } from './core/schedule.ts';
 import { startApp } from './app.ts';
@@ -121,7 +120,7 @@ function doctor(): void {
           : 'DEEPSEEK_API_KEY missing. Use .env, or run LLM_MODE=mock for the offline demo.',
   });
 
-  const free = os.freemem();
+  const free = freeMemory();
   checks.push({
     name: 'Free RAM at startup',
     ok: free >= config.watchdog.reserveBytes,

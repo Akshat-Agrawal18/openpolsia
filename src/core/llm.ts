@@ -573,22 +573,12 @@ export class MockProvider implements LlmProvider {
           );
         }
         return callTool('site.build', {
-          headline: 'Turn handwritten lecture notes into a study plan that actually sticks',
-          subheadline:
-            'Paste your notes, get a spaced-repetition deck with cards scheduled for the days you need to review them.',
+          headline: ('Coming soon: ' + idea).slice(0, 160),
+          subheadline: 'Offline demo page. Every line except the idea is a template; connect a model for real copy.',
           sections: [
-            {
-              heading: 'The problem',
-              body: 'Lecture notes are written once and read once. Re-reading feels productive and is one of the weakest ways to remember anything.',
-            },
-            {
-              heading: 'What it does',
-              body: 'It splits your notes into atomic questions, then schedules each one on a spaced-repetition curve so you review exactly what you are about to forget.',
-            },
-            {
-              heading: 'Who it is for',
-              body: 'Students with dense handwritten notes and an exam in six weeks, who would rather study thirty focused cards than reread a hundred pages.',
-            },
+            { heading: 'The idea', body: ('You typed: ' + idea).slice(0, 600) },
+            { heading: 'What happened', body: 'The engineer agent wrote this page, checked it over HTTP and deployed it to your local host.' },
+            { heading: 'What is next', body: 'The marketer drafts a launch post, then the analyst checks whether the goal was met.' },
           ],
           cta: 'Get early access',
         });
@@ -629,8 +619,8 @@ export class MockProvider implements LlmProvider {
           kind: 'launch-post',
           title: 'Launch: ' + goalTitle,
           body:
-            'We are building in public. The first version of the product site is live, and we are looking for ten students to try it this week.\n\n' +
-            'The idea is simple: handwritten notes in, a spaced-repetition plan out. No account needed to look at the page.',
+            'The first version of the product site is live on the local host.\n\n' +
+            'The idea: ' + idea,
         });
       }
       return finalAnswer(

@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import os from 'node:os';
+import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseQuietHours, type QuietWindow } from './schedule.ts';
@@ -309,6 +310,20 @@ export function loadConfig(root = process.cwd()): AppConfig {
   };
 }
 
+/** macOS counts reclaimable cache as used in os.freemem(), so ask the kernel for its own free percentage. */
+export function freeMemory(): number {
+  if (process.platform !== 'darwin') return os.freemem();
+  try {
+    const level = Number(
+      execFileSync('/usr/sbin/sysctl', ['-n', 'kern.memorystatus_level'], { encoding: 'utf8', timeout: 1000 }),
+    );
+    if (level > 0 && level <= 100) return (os.totalmem() * level) / 100;
+  } catch {
+    /* fall back to the pessimistic figure */
+  }
+  return os.freemem();
+}
+
 /**
  * Startup resource audit. The cap is the smaller of the configured percentage
  * of total RAM and "total minus the reserve the operator asked us to leave".
@@ -316,7 +331,7 @@ export function loadConfig(root = process.cwd()): AppConfig {
  */
 export function computeBudget(
   config: AppConfig,
-  machine: { totalBytes: number; freeBytes: number } = { totalBytes: os.totalmem(), freeBytes: os.freemem() },
+  machine: { totalBytes: number; freeBytes: number } = { totalBytes: os.totalmem(), freeBytes: freeMemory() },
 ): ResourceBudget {
   const total = machine.totalBytes;
   const free = machine.freeBytes;

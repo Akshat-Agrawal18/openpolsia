@@ -10,6 +10,7 @@
   },
   "scripts": {
     "start": "node scripts/start.mjs",
+    "demo": "node --env-file=demo.env scripts/start.mjs",
     "serve": "node src/main.ts serve",
     "doctor": "node src/main.ts doctor",
     "seed": "node src/main.ts seed",

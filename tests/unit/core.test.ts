@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { GIB, computeBudget, loadConfig } from '../../src/core/config.ts';
+import { GIB, computeBudget, freeMemory, loadConfig } from '../../src/core/config.ts';
 import { openDatabase, closeDatabase, transaction } from '../../src/core/db.ts';
 import { TaskQueue } from '../../src/core/queue.ts';
 import { CompanyStore } from '../../src/core/company.ts';
@@ -398,4 +398,10 @@ test('db: transaction() rolls back when the callback throws', () => {
   const row = db.prepare('SELECT COUNT(*) AS n FROM t').get() as { n: number };
   assert.equal(row.n, 0);
   closeDatabase(db);
+});
+
+test('free memory: stays within the machine total', (t) => {
+  const free = freeMemory();
+  t.diagnostic('freeMemory ' + Math.round(free / 1048576) + ' MB, os.freemem ' + Math.round(os.freemem() / 1048576) + ' MB');
+  assert.ok(free > 0 && free <= os.totalmem());
 });

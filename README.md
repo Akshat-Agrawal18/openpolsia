@@ -1,10 +1,24 @@
 # OpenPolsia
 
-**Describe a business idea once. A small company of agents plans it, builds it, markets it, answers its inbox, reviews the numbers, and sets the next goal — locally, on your laptop.**
+**A local agent company that cannot spend your money without asking. The check is code, not a prompt.**
 
-OpenPolsia is an open-source, self-hosted alternative to Polsia.ai. One local Node process, one SQLite file, a dashboard on localhost, and a hard rule that it never spends your money without asking. It is MIT licensed.
+[![ci](https://github.com/Akshat-Agrawal18/openpolsia/actions/workflows/ci.yml/badge.svg)](https://github.com/Akshat-Agrawal18/openpolsia/actions/workflows/ci.yml)
 
-![The OpenPolsia dashboard](docs/shots/dashboard-overview.png)
+Type one business idea. CEO, engineer, marketer, ops and analyst agents plan it, build a site, draft the launch posts and review the numbers. It is one Node process and one SQLite file, with zero npm dependencies. MIT licensed. Model tokens on your own API key are the one cost outside the approval gate; a daily token cap limits them.
+
+![A typed idea becomes a company plan, a task board and a product site](docs/shots/demo.gif)
+
+Try it without an API key (Node 22.18+ and git):
+
+```sh
+git clone https://github.com/Akshat-Agrawal18/openpolsia
+cd openpolsia
+npm run demo
+```
+
+Open http://127.0.0.1:4319 and type an idea. The demo uses an offline mock model that fills in templates. It shows the loop, not the quality of the output; for real work, add a DeepSeek key as described in [Quick start](#quick-start-5-steps). The recording above is that demo with the waiting trimmed.
+
+This is an independent project, not affiliated with Polsia.ai or with [janwilmake/openpolsia](https://github.com/janwilmake/openpolsia), a hosted service that runs through Claude.
 
 ---
 
@@ -25,7 +39,7 @@ OpenPolsia is an open-source, self-hosted alternative to Polsia.ai. One local No
 
 **Money gate.** Any action that spends money, commits to spending it, or adds a paid plan, domain, ad, API tier or subscription cannot run. It becomes an approval request with the cost, the reason and the free alternatives, and **only that task pauses**; everything else keeps working. Approving unblocks the task exactly once. The guard is code, not a prompt: a spending tool cannot reach its handler without a consumed, task-bound, kind-bound, cost-bounded approval.
 
-**Resource watchdog.** The RAM budget is computed at startup: 40% of system RAM, with a 4 GB reserve, and it never demands more free RAM than the machine had when it started. The process runs with a V8 heap cap, at most 2 agents in parallel (configurable), one build at a time, bounded tool output, and a watchdog that samples RSS, free RAM and CPU every few seconds. It throttles on pressure and resumes after three good samples. On the 15.65 GB development laptop the app idled at **~80 MB RSS** against a ~4.5 GB budget.
+**Resource watchdog.** The RAM budget is computed at startup: 40% of system RAM, with a 4 GB reserve, and it never demands more free RAM than the machine had when it started. The process runs with a V8 heap cap, one agent at a time by default (configurable), one build at a time, bounded tool output, and a watchdog that samples RSS, free RAM and CPU every few seconds. It throttles on pressure and resumes after three good samples. On the 15.65 GB development laptop the app idled at **~80 MB RSS** against a ~4.5 GB budget.
 
 **Secrets.** Nothing is hardcoded. Configuration lives in `.env` (gitignored). OAuth tokens are AES-256-GCM encrypted in `data/secrets/` with a locally generated key; they never leave the machine and never reach the browser. Logs and events are redacted before they are written.
 
@@ -54,7 +68,7 @@ Two honest details: a request that started just before a window opened is allowe
    - Windows: `copy .env.example .env`
    - macOS/Linux: `cp .env.example .env`
    Then add your DeepSeek key: `DEEPSEEK_API_KEY=...`.
-   No key yet? Set `LLM_MODE=mock` to explore the loop with the deterministic offline provider. It is clearly labelled in the dashboard and never pretends to reason.
+   No key yet? Run `npm run demo` to explore the loop with the deterministic offline provider. It is clearly labelled in the dashboard and never pretends to reason. Before switching to a real key, delete `data/` and `workspace/` to clear the demo company.
 3. **Start everything with one command:**
    - Windows: `start.bat`
    - macOS/Linux: `make start`
@@ -78,7 +92,7 @@ Two honest details: a request that started just before a window opened is allowe
 
 The Engineer's output is a real page, served by the same local server at `/sites/<slug>/`:
 
-![Generated product site](docs/shots/site-sable-labs.png)
+![Generated product site](docs/shots/site-demo.png)
 
 Screenshots above were produced in `LLM_MODE=mock` so they are reproducible without spending a token; the offline badge in the header says so explicitly.
 
@@ -107,7 +121,7 @@ Screenshots above were produced in `LLM_MODE=mock` so they are reproducible with
     src/dashboard/     dependency-free HTML/CSS/JS
     src/app.ts         loopback HTTP API, CSRF, OAuth callbacks, static hosting
     src/main.ts        serve | doctor | seed | tick | run-once
-    tests/             unit + integration, fully offline (52 tests)
+    tests/             unit + integration, fully offline (53 tests)
     docs/              rea analysis, spec, plan, decisions, integrations research, shots
     rea-base/          upstream base framework clone (not committed; see docs/decisions.md)
 
@@ -138,18 +152,18 @@ All settings live in `.env`; every one has a safe default. The important ones:
 | `LLM_MODEL` / `LLM_MODEL_STRATEGY` | `deepseek-flash` | model for specialists / CEO and Analyst |
 | `PORT` | `4319` | dashboard + API + OAuth callback |
 | `RAM_CAP_PERCENT` | `40` | hard ceiling on the app's RAM |
-| `FREE_RAM_RESERVE_GB` | `4` | reserve kept for the rest of the laptop |
+| `FREE_RAM_RESERVE_GB` | `4` | agents pause while free RAM is below this; lower it if the watchdog stays "throttled" |
 | `CPU_PAUSE_PERCENT` | `75` | watchdog pauses dispatch above this |
-| `MAX_CONCURRENT_AGENTS` | `2` | parallel agents (lowered automatically when RAM is tight) |
+| `MAX_CONCURRENT_AGENTS` | `1` | parallel agents (lowered automatically when RAM is tight) |
 | `MAX_AGENT_STEPS` | `8` | tool-loop step cap per task |
-| `SPEND_HARD_LIMIT_USD` | `100` | above this, a spend is refused outright, not queued |
+| `SPEND_HARD_LIMIT_USD` | `20` | above this, a spend is refused outright, not queued |
 | `DAILY_EMAIL_SEND_CAP` / `DAILY_SOCIAL_POST_CAP` | `20` / `5` | anti-spam caps |
 | `LLM_QUIET_HOURS` | `00:30-04:30,05:30-10:30` | UTC windows in which no model request may start |
-| `REVIEW_INTERVAL_HOURS` | `6` | periodic review cadence |
+| `REVIEW_INTERVAL_HOURS` | `12` | periodic review cadence |
 
 ## Testing
 
-    npm test            # 52 node:test cases, no network, no credentials
+    npm test            # 53 node:test cases, no network, no credentials
     npm run test:unit
     npm run test:integration
     node src/main.ts doctor
