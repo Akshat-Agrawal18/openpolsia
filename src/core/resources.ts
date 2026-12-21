@@ -1,5 +1,5 @@
 import os from 'node:os';
-import type { ResourceBudget, WatchdogConfig } from './config.ts';
+import { freeMemory, type ResourceBudget, type WatchdogConfig } from './config.ts';
 import { nowIso } from './util.ts';
 
 export interface ResourceSample {
@@ -45,7 +45,7 @@ export function sampleResources(budgetBytes: number, cpu: CpuSampler): ResourceS
     rssBytes: usage.rss,
     heapUsedBytes: usage.heapUsed,
     externalBytes: usage.external,
-    systemFreeBytes: os.freemem(),
+    systemFreeBytes: freeMemory(),
     systemTotalBytes: os.totalmem(),
     cpuPercent: cpu.percent(),
     budgetBytes,

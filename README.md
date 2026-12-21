@@ -121,7 +121,7 @@ Screenshots above were produced in `LLM_MODE=mock` so they are reproducible with
     src/dashboard/     dependency-free HTML/CSS/JS
     src/app.ts         loopback HTTP API, CSRF, OAuth callbacks, static hosting
     src/main.ts        serve | doctor | seed | tick | run-once
-    tests/             unit + integration, fully offline (52 tests)
+    tests/             unit + integration, fully offline (53 tests)
     docs/              rea analysis, spec, plan, decisions, integrations research, shots
     rea-base/          upstream base framework clone (not committed; see docs/decisions.md)
 
@@ -163,7 +163,7 @@ All settings live in `.env`; every one has a safe default. The important ones:
 
 ## Testing
 
-    npm test            # 52 node:test cases, no network, no credentials
+    npm test            # 53 node:test cases, no network, no credentials
     npm run test:unit
     npm run test:integration
     node src/main.ts doctor
