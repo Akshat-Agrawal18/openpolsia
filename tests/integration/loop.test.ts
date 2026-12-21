@@ -35,7 +35,8 @@ async function drain(runtime: Runtime, maxTicks = 300): Promise<void> {
   }
 }
 
-const IDEA = 'A service that turns cardboard boxes into flat-pack furniture kits for students';
+// Longer than a site section allows, so the demo copy has to trim it.
+const IDEA = 'A service that turns cardboard boxes into flat-pack furniture kits for students' + ' and their flatmates'.repeat(60);
 
 test('loop: one idea becomes a plan, goals and specialist tasks', async () => {
   const { runtime } = makeRuntime();
@@ -69,6 +70,7 @@ test('loop: one idea becomes a plan, goals and specialist tasks', async () => {
   const currentName = runtime.store.active()!.name;
   assert.ok(html.includes(currentName), 'site mentions the current company name: ' + currentName);
   assert.match(html, /<title>/);
+  assert.ok(html.includes(IDEA.slice(0, 80)), 'demo site reflects the typed idea');
 
   const deployments = runtime.db.prepare('SELECT * FROM deployments').all() as Array<{ url: string }>;
   assert.ok(deployments.length >= 1, 'engineer must record a deployment');

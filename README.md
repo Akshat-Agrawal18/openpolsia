@@ -92,7 +92,7 @@ Two honest details: a request that started just before a window opened is allowe
 
 The Engineer's output is a real page, served by the same local server at `/sites/<slug>/`:
 
-![Generated product site](docs/shots/site-sable-labs.png)
+![Generated product site](docs/shots/site-demo.png)
 
 Screenshots above were produced in `LLM_MODE=mock` so they are reproducible without spending a token; the offline badge in the header says so explicitly.
 
