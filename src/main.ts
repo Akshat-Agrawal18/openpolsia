@@ -54,9 +54,7 @@ async function serve(): Promise<void> {
   ensureDirectories(config.paths);
 
   const needsFallback = config.llm.mode === 'deepseek' && config.llm.apiKey.trim() === '';
-  if (needsFallback) config.llm.mode = 'mock';
-  const provider = needsFallback ? new MockProvider() : undefined;
-  const runtime = createRuntime({ config, provider });
+  const runtime = createRuntime({ config }); // switches to the mock provider itself
   if (needsFallback) {
     runtime.events.emit({
       level: 'warn',

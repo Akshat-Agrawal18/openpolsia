@@ -625,7 +625,7 @@
         h('h2', { text: 'Hard gates' }),
         h('p', { class: 'card-sub', text: 'These are enforced in code, not by prompt.' }),
         kvRows([
-          ['Spending', settings.allowSpend ? 'pre-approved below ceiling' : 'every action needs approval'],
+          ['Spending', 'every action needs approval'],
           ['Policy ceiling', 'USD ' + settings.spendHardLimitUsd],
           ['Daily email cap', String(settings.dailyEmailSendCap)],
           ['Daily post cap', String(settings.dailySocialPostCap)],

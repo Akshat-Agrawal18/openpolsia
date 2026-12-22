@@ -130,25 +130,31 @@ export function registerSocialTools(registry: ToolRegistry): void {
         };
       }
 
-      const rate = ctx.rate.checkSocialPost(ctx.companyId, platform);
-      if (!rate.allowed) return { ok: false, summary: rate.reason };
-
       const dedupeKey =
         'social.post:' + platform + ':' +
         createHash('sha256').update(text + '|' + (imageUrl ?? '') + '|' + (link ?? '')).digest('hex').slice(0, 20);
-      const existing = ctx.ledger.find(dedupeKey);
-      if (existing && existing.external_id) {
+      const claim = ctx.ledger.reserve({ companyId: ctx.companyId, kind: 'social.post', dedupeKey }, () =>
+        ctx.rate.checkSocialPost(ctx.companyId, platform),
+      );
+      const existing = claim.existing;
+      if (existing?.status === 'pending') {
+        return { ok: false, summary: 'This exact post to ' + platform + ' is in progress or its outcome is unknown. Do not resend it.' };
+      }
+      if (existing) {
         return {
           ok: true,
           summary: 'This exact post was already published on ' + platform + ': ' + existing.external_id,
           data: { reused: true, url: existing.external_id },
         };
       }
+      const { rate } = claim;
+      if (!rate.allowed) return { ok: false, summary: rate.reason };
 
       let result;
       try {
         result = await publish(ctx, platform, text, imageUrl ?? null, link ?? null);
       } catch (error) {
+        ctx.ledger.release(dedupeKey);
         const handled = socialError(error);
         if (handled) return handled;
         throw error;

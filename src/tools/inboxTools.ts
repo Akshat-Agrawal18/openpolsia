@@ -29,9 +29,13 @@ function notConnected(error: unknown): ToolResult | null {
   return null;
 }
 
-function plainAddress(from: string): string {
-  const match = from.match(/<([^>]+)>/);
-  return (match ? match[1] : from).trim();
+/** The sender's address, or '' when the From header is ambiguous. Quoted names and comments never count. */
+export function plainAddress(from: string): string {
+  const bare = from.replace(/"(?:[^"\\]|\\.)*"|\([^()]*\)/g, '');
+  const angles = [...bare.matchAll(/<([^<>]*)>/g)];
+  if (angles.length > 1) return '';
+  const address = (angles[0]?.[1] ?? bare).trim();
+  return /^[^\s@<>,;:"()]+@[^\s@<>,;:"()]+$/.test(address) ? address : '';
 }
 
 export function registerInboxTools(registry: ToolRegistry): void {
@@ -103,9 +107,6 @@ export function registerInboxTools(registry: ToolRegistry): void {
     async handler(rawArgs, ctx): Promise<ToolResult> {
       const messageId = requireString(rawArgs, 'messageId', { max: 200 });
       const body = requireString(rawArgs, 'body', { max: 6000, min: 10 });
-      const rate = ctx.rate.checkEmailSend(ctx.companyId);
-      if (!rate.allowed) return { ok: false, summary: rate.reason };
-
       const client = gmailFor(ctx);
       let original;
       try {
@@ -117,7 +118,7 @@ export function registerInboxTools(registry: ToolRegistry): void {
       }
 
       const to = plainAddress(original.from);
-      if (!to || to.includes(',')) {
+      if (!to) {
         throw new ToolInputError(
           'Refusing to reply: the original sender could not be resolved to a single address. No bulk replies.',
         );
@@ -137,10 +138,16 @@ export function registerInboxTools(registry: ToolRegistry): void {
 
       const dedupeKey =
         'email.reply:' + original.threadId + ':' + createHash('sha256').update(body).digest('hex').slice(0, 16);
-      const existing = ctx.ledger.find(dedupeKey);
-      if (existing) {
+      const claim = ctx.ledger.reserve({ companyId: ctx.companyId, kind: 'email.send', dedupeKey }, () =>
+        ctx.rate.checkEmailSend(ctx.companyId),
+      );
+      if (claim.existing?.status === 'pending') {
+        return { ok: false, summary: 'This exact reply is in progress or its outcome is unknown. Do not resend it.' };
+      }
+      if (claim.existing) {
         return { ok: true, summary: 'This exact reply was already sent to thread ' + original.threadId + '.', data: { reused: true } };
       }
+      if (!claim.rate.allowed) return { ok: false, summary: claim.rate.reason };
 
       try {
         const sent = await client.sendRaw(raw, original.threadId);
@@ -167,6 +174,7 @@ export function registerInboxTools(registry: ToolRegistry): void {
           data: { id: sent.id, threadId: sent.threadId },
         };
       } catch (error) {
+        ctx.ledger.release(dedupeKey);
         const handled = notConnected(error);
         if (handled) return handled;
         throw error;

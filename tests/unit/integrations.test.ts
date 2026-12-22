@@ -23,6 +23,7 @@ import { ActionLedger } from '../../src/core/actions.ts';
 import { RateGovernor } from '../../src/core/rateLimit.ts';
 import { createRuntime } from '../../src/runtime.ts';
 import type { ToolContext } from '../../src/tools/registry.ts';
+import { plainAddress } from '../../src/tools/inboxTools.ts';
 
 function tempDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'polsia-integ-'));
@@ -421,4 +422,76 @@ test('tools: gmail is blocked without a connection; removed X is refused and fre
   assert.equal(runtime.approvals.list('pending').length, 0);
   assert.equal(runtime.ledger.countToday(company.id, 'social.post'), 1);
   runtime.close();
+});
+
+function toolRuntime(http: typeof fetch) {
+  const config = loadConfig(tempDir());
+  config.llm.mode = 'mock';
+  config.integrations.telegram.botToken = 'bot';
+  config.integrations.telegram.chatId = '@integ';
+  const runtime = createRuntime({ config });
+  const company = runtime.store.create({ idea: 'an idea for integration tests', name: 'Race Co', mission: 'm' });
+  const ctx = { ...runtime, companyId: company.id, goalId: null, taskId: 't', runId: 'r', approvalId: null, signal: new AbortController().signal, http };
+  return { runtime, ctx: (agent: string) => ({ ...ctx, agent }) as unknown as ToolContext };
+}
+
+test('social.post: concurrent calls publish once, and a repeat is reported before the rate limit', async () => {
+  const { fn, calls } = fakeFetch(() => ({ body: { ok: true, result: { message_id: 7 } } }));
+  const { runtime, ctx } = toolRuntime(fn);
+  const post = (text: string) => runtime.registry.invoke('social.post', { platform: 'telegram', text }, ctx('marketer'));
+  const [first, second, other] = await Promise.all([post('Launch note one'), post('Launch note one'), post('Launch note two')]);
+  assert.equal(first.ok, true, first.summary);
+  assert.equal(second.ok, false);
+  assert.match(other.summary, /Too soon/);
+  assert.equal(calls.length, 1);
+  assert.match((await post('Launch note one')).summary, /already published/);
+  runtime.close();
+});
+
+test('gmail.reply: concurrent replies send once, and a failed send releases its claim', async () => {
+  let fail = true;
+  const { fn, calls } = fakeFetch((url) => {
+    if (url.includes('/send')) return fail ? { status: 500 } : { body: { id: 's1', threadId: 'th' } };
+    return { body: { id: 'm1', threadId: 'th', payload: { headers: [{ name: 'From', value: 'A <a@example.com>' }] } } };
+  });
+  const { runtime, ctx } = toolRuntime(fn);
+  runtime.tokens.set({
+    provider: 'google', account: 'me', externalId: null, accessToken: 'at', refreshToken: null,
+    tokenType: 'Bearer', scopes: [], expiresAt: null, updatedAt: new Date().toISOString(),
+  });
+  const reply = () => runtime.registry.invoke('gmail.reply', { messageId: 'm1', body: 'Thanks for writing to us.' }, ctx('ops'));
+  assert.equal((await reply()).ok, false);
+  fail = false;
+  const results = await Promise.all([reply(), reply()]);
+  assert.equal(results.filter((result) => result.ok).length, 1);
+  assert.equal(calls.filter((call) => call.url.includes('/send')).length, 2, 'one failed, one delivered');
+  runtime.close();
+});
+
+test('gmail.reply: a crafted display name cannot redirect the reply', () => {
+  assert.equal(plainAddress('"<evil@x.com>" <real@y.com>'), 'real@y.com');
+  assert.equal(plainAddress('(<evil@x.com>) Bob <real@y.com>'), 'real@y.com');
+  assert.equal(plainAddress('real@y.com'), 'real@y.com');
+  assert.equal(plainAddress('<evil@x.com> <real@y.com>'), '');
+  assert.equal(plainAddress('"<evil@x.com> <real@y.com>'), '');
+});
+
+test('oauth: disconnecting during a token refresh does not restore the token', async () => {
+  const dir = tempDir();
+  const config = loadConfig(dir);
+  const db = openDatabase(path.join(dir, 'db.sqlite'));
+  const tokens = new TokenStore(path.join(dir, 't.enc'), path.join(dir, 'k.key'));
+  let manager: IntegrationManager;
+  const { fn } = fakeFetch(() => {
+    manager.disconnect('google');
+    return { body: { access_token: 'new', expires_in: 3600 } };
+  });
+  manager = new IntegrationManager({ config, db, tokens, http: fn });
+  tokens.set({
+    provider: 'google', account: 'me', externalId: null, accessToken: 'old', refreshToken: 'rt',
+    tokenType: 'Bearer', scopes: [], expiresAt: new Date(0).toISOString(), updatedAt: new Date().toISOString(),
+  });
+  await assert.rejects(manager.accessToken('google'), /disconnected/);
+  assert.equal(tokens.get('google'), null);
+  db.close();
 });

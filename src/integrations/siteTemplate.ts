@@ -28,6 +28,9 @@ function escapeHtml(text: string): string {
  */
 export function renderSiteFiles(spec: SiteSpec): { html: string; css: string } {
   const dark = spec.theme !== 'light';
+  // ctaHref is model-written: allow web/mail links and relative paths only.
+  const target = spec.ctaHref || '#contact';
+  const href = escapeHtml(/^(https?:|mailto:|tel:)/i.test(target) || !target.includes(':') ? target : '#contact');
   const sections = spec.sections
     .map(
       (section) =>
@@ -53,14 +56,14 @@ export function renderSiteFiles(spec: SiteSpec): { html: string; css: string } {
     '<body>',
     '  <header class="nav">',
     '    <span class="mark">' + escapeHtml(spec.companyName) + '</span>',
-    '    <a class="nav-cta" href="' + (spec.ctaHref ?? '#contact') + '">' + escapeHtml(spec.cta) + '</a>',
+    '    <a class="nav-cta" href="' + href + '">' + escapeHtml(spec.cta) + '</a>',
     '  </header>',
     '  <main>',
     '    <section class="hero">',
     '      <p class="eyebrow">' + escapeHtml(spec.companyName) + '</p>',
     '      <h1>' + escapeHtml(spec.headline) + '</h1>',
     '      <p class="lede">' + escapeHtml(spec.subheadline) + '</p>',
-    '      <a class="button" href="' + (spec.ctaHref ?? '#contact') + '">' + escapeHtml(spec.cta) + '</a>',
+    '      <a class="button" href="' + href + '">' + escapeHtml(spec.cta) + '</a>',
     '    </section>',
     '    <section class="points">',
     sections,

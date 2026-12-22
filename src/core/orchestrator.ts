@@ -191,6 +191,8 @@ export class Orchestrator {
   }
 
   private recoverLeases(): void {
+    // A slow model call can outlive its lease; work still running here is not stale.
+    for (const id of this.inFlight.keys()) this.options.queue.heartbeat(id, 180);
     const expired = this.options.queue.releaseExpiredLeases();
     for (const task of expired) {
       this.options.events.emit({

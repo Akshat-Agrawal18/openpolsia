@@ -11,10 +11,6 @@ function isRecord(value: unknown): value is Args {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-export function asArgs(value: unknown): Args {
-  return isRecord(value) ? value : {};
-}
-
 export function requireString(args: Args, key: string, options: { max?: number; min?: number } = {}): string {
   const value = args[key];
   if (typeof value !== 'string' || value.trim() === '') {

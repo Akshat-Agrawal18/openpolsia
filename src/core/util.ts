@@ -12,23 +12,6 @@ export function isoFromNow(ms: number): string {
   return new Date(Date.now() + ms).toISOString();
 }
 
-export function isoAfter(iso: string, ms: number): string {
-  return new Date(new Date(iso).getTime() + ms).toISOString();
-}
-
-export function msSince(iso: string | null | undefined): number {
-  if (!iso) return Number.POSITIVE_INFINITY;
-  return Date.now() - new Date(iso).getTime();
-}
-
-export function hoursSince(iso: string | null | undefined): number {
-  return msSince(iso) / 3_600_000;
-}
-
-export function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
-}
-
 export function truncate(text: string, max: number): string {
   if (text.length <= max) return text;
   return text.slice(0, Math.max(0, max - 1)) + '…';
@@ -108,10 +91,6 @@ export function redactValue<T>(value: T): T {
   return value;
 }
 
-export function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 export function stableHash(text: string): number {
   let hash = 2166136261;
   for (let i = 0; i < text.length; i++) {
@@ -137,11 +116,6 @@ export function slugify(text: string): string {
     .replace(/^-+|-+$/g, '')
     .slice(0, 48);
   return slug || 'company';
-}
-
-export function percent(part: number, whole: number): number {
-  if (!whole) return 0;
-  return Math.round((part / whole) * 1000) / 10;
 }
 
 export class Semaphore {

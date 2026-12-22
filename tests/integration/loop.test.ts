@@ -13,6 +13,7 @@ function makeRuntime(provider = new MockProvider()): { runtime: Runtime; root: s
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'polsia-it-'));
   const config = loadConfig(root);
   config.llm.mode = 'mock';
+  config.llm.quietHours.enabled = false; // results must not depend on the time of day
   config.autonomy.tickMs = 20;
   config.watchdog.sampleMs = 20;
   config.autonomy.maxConcurrentAgents = 2;
@@ -246,6 +247,7 @@ test('money gate: an operator approval unblocks exactly one execution', async ()
 
   const provider = new ScriptedProvider([toolCall('spend.request', SPEND_ARGS), final('done', 'Domain approved and recorded')]);
   const outcome = await runTask(second, runnerDeps(runtime, provider));
+  assert.match(JSON.stringify(provider.calls[0].messages), /APPROVED_SPEND/, 'the model is told what to redeem');
   assert.equal(outcome.status, 'done');
   assert.equal(runtime.queue.get(task.id)?.status, 'done');
 
@@ -308,4 +310,84 @@ test('http: dashboard state, CSRF enforcement and company creation', async () =>
     await app.close();
     runtime.close();
   }
+});
+
+test('http: decisions are final, running tasks cannot be re-run, sites cannot script', async () => {
+  const { runtime } = makeRuntime();
+  const company = runtime.store.create({ idea: IDEA, name: 'Http Co', mission: IDEA });
+  const app = await startApp(runtime, { port: 0 });
+  try {
+    const port = new URL(app.url).port;
+    const post = (route: string, origin = 'http://localhost:' + port) =>
+      fetch(app.url + route, { method: 'POST', headers: { 'x-csrf-token': app.token, origin } });
+
+    const approval = runtime.approvals.request({ companyId: company.id, taskId: null, agent: 'ceo', ...SPEND_ARGS } as never);
+    const route = '/api/approvals/' + approval.id;
+    assert.equal((await post(route + '/reject', 'http://127.0.0.1:1')).status, 403, 'other local apps are cross-origin');
+    assert.equal((await post(route + '/reject')).status, 200, 'the localhost dashboard is same-origin');
+    assert.equal((await post(route + '/approve')).status, 409);
+
+    runtime.queue.enqueue({ companyId: company.id, agent: 'ceo', kind: 'plan', title: 'Plan it', description: 'd' });
+    const running = runtime.queue.claim(60)!;
+    assert.equal((await post('/api/tasks/' + running.id + '/run-now')).status, 409);
+
+    for (const slug of ['aa', 'aabb']) {
+      fs.mkdirSync(path.join(runtime.config.paths.sitesDir, slug), { recursive: true });
+      fs.writeFileSync(path.join(runtime.config.paths.sitesDir, slug, 'index.html'), slug);
+    }
+    const site = await fetch(app.url + '/sites/aa/');
+    assert.match(site.headers.get('content-security-policy') ?? '', /script-src 'none'/);
+    assert.equal((await fetch(app.url + '/sites/aa/..%2faabb/index.html')).status, 403);
+  } finally {
+    await app.close();
+    runtime.close();
+  }
+});
+
+test('abort: an interrupted model call requeues the task without burning an attempt', async () => {
+  const { runtime } = makeRuntime();
+  const company = runtime.store.create({ idea: IDEA, name: 'Abort Co', mission: IDEA });
+  runtime.queue.enqueue({ companyId: company.id, agent: 'ceo', kind: 'plan', title: 'Plan it', description: 'd' });
+  const task = runtime.queue.claim(60)!;
+  const abort = new AbortController();
+  const provider = new ScriptedProvider([
+    () => {
+      abort.abort();
+      throw new Error('Model call aborted');
+    },
+  ]);
+  const outcome = await runTask(task, { ...runnerDeps(runtime, provider), signal: abort.signal });
+  assert.equal(outcome.status, 'aborted');
+  assert.equal(runtime.queue.get(task.id)?.status, 'queued');
+  assert.equal(runtime.queue.get(task.id)?.attempts, 0);
+  runtime.close();
+});
+
+test('recovery: work still in flight is not requeued when a slow call outlives its lease', async () => {
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  class SlowProvider extends MockProvider {
+    async chat(): Promise<ChatResponse> {
+      await gate;
+      return final('done', 'Finished slowly');
+    }
+  }
+  const { runtime } = makeRuntime(new SlowProvider());
+  runtime.store.create({ idea: IDEA, name: 'Slow Co', mission: IDEA });
+  await runtime.orchestrator.tick();
+  const [task] = runtime.queue.list({ status: 'running' });
+  runtime.db.prepare('UPDATE tasks SET lease_until = ? WHERE id = ?').run('2000-01-01T00:00:00.000Z', task.id);
+  await runtime.orchestrator.tick();
+  assert.equal(runtime.queue.get(task.id)?.status, 'running');
+  release();
+  await runtime.orchestrator.stop();
+  runtime.close();
+});
+
+test('money gate: malformed spend arguments are a tool error, not a task crash', async () => {
+  const { runtime } = makeRuntime();
+  const result = await runtime.registry.invoke('spend.request', { ...SPEND_ARGS, costAmount: '12' }, { agent: 'ceo' } as never);
+  assert.equal(result.ok, false);
+  assert.match(result.summary, /finite number/);
+  runtime.close();
 });
