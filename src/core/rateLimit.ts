@@ -35,9 +35,7 @@ export class RateGovernor {
   }
 
   checkSocialPost(companyId: string, platform: string): RateDecision {
-    const decision = this.check(companyId, 'social.post', this.config.dailySocialPostCap, platform);
-    if (!decision.allowed) return decision;
-    return decision;
+    return this.check(companyId, 'social.post', this.config.dailySocialPostCap, platform);
   }
 
   private check(companyId: string, kind: string, cap: number, intervalKey: string): RateDecision {

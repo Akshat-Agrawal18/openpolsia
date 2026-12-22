@@ -117,6 +117,22 @@ function contextBlock(
     lines.push('MEMORY:');
     for (const note of notes) lines.push('- [' + note.kind + '] ' + truncate(note.text, 300));
   }
+  const approval = task.approval_id ? deps.approvals.get(task.approval_id) : null;
+  if (approval?.status === 'approved' && !approval.token_used_at) {
+    // Redemption requires these exact values, so the model has to be told them.
+    lines.push(
+      'APPROVED_SPEND (call spend.request with exactly these values): ' +
+        JSON.stringify({
+          kind: approval.kind,
+          title: approval.title,
+          description: approval.description,
+          costAmount: approval.cost_amount,
+          costCurrency: approval.cost_currency,
+          recurring: approval.recurring === 1,
+          alternatives: approval.alternatives,
+        }),
+    );
+  }
   lines.push('NOW: ' + nowIso());
   return lines.join('\n');
 }
@@ -221,21 +237,24 @@ export async function runTask(task: TaskRow, deps: RunnerDeps): Promise<TaskOutc
     return { status: answer.status, summary: answer.summary };
   };
 
+  // An interrupted run (watchdog or shutdown) is not the task's fault: no attempt is burned.
+  const abortRun = (): TaskOutcome => {
+    deps.queue.defer(task.id, nowIso());
+    finishRun('aborted', 'watchdog abort');
+    deps.events.emit({
+      companyId: task.company_id,
+      level: 'warn',
+      agent: role.role,
+      taskId: task.id,
+      type: 'agent.aborted',
+      message: role.title + ' paused by the resource watchdog; task requeued.',
+    });
+    return { status: 'aborted', summary: 'Aborted by resource watchdog' };
+  };
+
   try {
     for (; steps < deps.config.autonomy.maxAgentSteps; steps++) {
-      if (deps.signal.aborted) {
-        deps.queue.requeueNow(task.id);
-        finishRun('aborted', 'watchdog abort');
-        deps.events.emit({
-          companyId: task.company_id,
-          level: 'warn',
-          agent: role.role,
-          taskId: task.id,
-          type: 'agent.aborted',
-          message: role.title + ' paused by the resource watchdog; task requeued.',
-        });
-        return { status: 'aborted', summary: 'Aborted by resource watchdog' };
-      }
+      if (deps.signal.aborted) return abortRun();
       if (tokensIn > MAX_RUN_INPUT_TOKENS) {
         throw new Error('Token budget for this run exceeded (' + tokensIn + ' input tokens).');
       }
@@ -328,6 +347,7 @@ export async function runTask(task: TaskRow, deps: RunnerDeps): Promise<TaskOutc
 
     throw new Error('Step limit reached (' + deps.config.autonomy.maxAgentSteps + ') without a final report.');
   } catch (error) {
+    if (deps.signal.aborted) return abortRun();
     if (error instanceof LlmQuietHoursError) {
       deps.queue.defer(task.id, error.resumesAt);
       deps.events.emit({
@@ -348,7 +368,7 @@ export async function runTask(task: TaskRow, deps: RunnerDeps): Promise<TaskOutc
       level: 'error',
       agent: role.role,
       taskId: task.id,
-      type: failed === 'queued' ? 'task.retry' : 'task.failed',
+      type: failed === 'failed' ? 'task.failed' : 'task.retry',
       message: role.title + ': ' + message,
       data: { runId, attempts: task.attempts, taskStatus: failed },
     });

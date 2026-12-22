@@ -78,8 +78,4 @@ export class TokenStore {
     delete data.tokens[provider];
     this.save(data);
   }
-
-  has(provider: string): boolean {
-    return Boolean(this.load().tokens[provider]);
-  }
 }

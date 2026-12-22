@@ -15,6 +15,8 @@ export interface AppHandle {
 
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const MAX_BODY_BYTES = 256 * 1024;
+// Sites hold model-written content on the dashboard's origin: no script may run there.
+const SITE_CSP = "default-src 'self'; script-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 
 const CONTENT_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -75,10 +77,10 @@ async function readJson(req: http.IncomingMessage): Promise<Record<string, unkno
   return parsed;
 }
 
-function serveStatic(res: http.ServerResponse, root: string, relative: string): void {
+function serveStatic(res: http.ServerResponse, root: string, relative: string, csp?: string): void {
   const target = path.resolve(root, '.' + path.sep + relative);
   const resolvedRoot = path.resolve(root);
-  if (!target.startsWith(resolvedRoot)) {
+  if (target !== resolvedRoot && !target.startsWith(resolvedRoot + path.sep)) {
     sendText(res, 403, 'Forbidden');
     return;
   }
@@ -97,6 +99,7 @@ function serveStatic(res: http.ServerResponse, root: string, relative: string): 
     'content-length': body.length,
     'cache-control': ext === '.html' ? 'no-store' : 'public, max-age=300',
     'x-content-type-options': 'nosniff',
+    ...(csp ? { 'content-security-policy': csp } : {}),
   });
   res.end(body);
 }
@@ -156,7 +159,7 @@ export async function startApp(
         return;
       }
       const origin = req.headers.origin;
-      if (origin && !origin.startsWith('http://' + host + ':')) {
+      if (origin && !(origin.startsWith('http://') && allowedHosts.has(origin.slice('http://'.length)))) {
         sendJson(res, 403, { error: 'origin', message: 'Cross-origin requests are not allowed.' });
         return;
       }
@@ -182,7 +185,7 @@ export async function startApp(
           sendText(res, 404, 'Not found');
           return;
         }
-        serveStatic(res, path.join(runtime.config.paths.sitesDir, slug), pathname.slice('/sites/'.length).slice(slug.length) || 'index.html');
+        serveStatic(res, path.join(runtime.config.paths.sitesDir, slug), pathname.slice('/sites/'.length).slice(slug.length) || 'index.html', SITE_CSP);
         return;
       }
       serveStatic(res, dashboardDir, pathname.slice('/assets/'.length));
@@ -287,7 +290,7 @@ export async function startApp(
             '<h1 style="font-size:20px">Connected ' +
             status.label +
             '</h1><p style="color:#8494a6">Account: ' +
-            (status.account ?? 'connected') +
+            (status.account ?? 'connected').replace(/[<>&]/g, '') +
             '. You can close this tab and return to the OpenPolsia dashboard.</p>' +
             '<p><a style="color:#4d8dff" href="/#integrations">Open the dashboard</a></p>',
         );
@@ -339,6 +342,12 @@ export async function startApp(
       const [, id, action] = approvalMatch;
       const body = await readJson(req);
       const note = typeof body.note === 'string' ? body.note.slice(0, 1000) : null;
+      // Decisions are final: a repeat must not requeue or cancel the task again.
+      const current = runtime.approvals.get(id);
+      if (current && current.status !== 'pending') {
+        sendJson(res, 409, { error: 'invalid_state', message: 'Approval is already ' + current.status + '.' });
+        return;
+      }
       const approval = runtime.approvals.decide(id, action === 'approve' ? 'approved' : 'rejected', note);
       if (!approval) {
         sendJson(res, 404, { error: 'not_found', message: 'Approval not found.' });
@@ -373,6 +382,10 @@ export async function startApp(
       const task = runtime.queue.get(id);
       if (!task) {
         sendJson(res, 404, { error: 'not_found', message: 'Task not found.' });
+        return;
+      }
+      if (action !== 'pause' && task.status === 'running') {
+        sendJson(res, 409, { error: 'invalid_state', message: 'Task is already running.' });
         return;
       }
       if (action === 'pause') {
