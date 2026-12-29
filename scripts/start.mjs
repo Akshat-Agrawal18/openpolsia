@@ -19,18 +19,20 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const { loadConfig, computeBudget } = await import('../src/core/config.ts');
 
-const config = loadConfig(root);
+// Where .env, data/ and workspace/ live. The installers point this at your own user folder.
+const home = process.env.OPENPOLSIA_HOME || root;
+const config = loadConfig(home);
 const budget = computeBudget(config);
 const heapMb = budget.heapLimitMb;
 
-if (!existsSync(path.join(root, '.env'))) {
+if (!existsSync(path.join(home, '.env'))) {
   const example = path.join(root, '.env.example');
   if (existsSync(example)) {
     console.log('[openpolsia] No .env found. Copying .env.example to .env.');
     console.log('[openpolsia] Set LLM_PROVIDER and its key there for real model calls (or run with LLM_MODE=mock).');
     try {
       const { copyFileSync } = await import('node:fs');
-      copyFileSync(example, path.join(root, '.env'));
+      copyFileSync(example, path.join(home, '.env'));
     } catch {
       /* the app still runs with defaults */
     }
@@ -96,7 +98,7 @@ process.on('SIGTERM', stopChild);
 async function runOnce() {
   return await new Promise((resolve) => {
     child = spawn(process.execPath, nodeArgs, {
-      cwd: root,
+      cwd: home,
       stdio: 'inherit',
       windowsHide: true,
       env: { ...process.env, OPENPOLSIA_HEAP_MB: String(heapMb) },

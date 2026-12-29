@@ -8,6 +8,16 @@ Type one business idea. CEO, engineer, marketer, ops and analyst agents plan it,
 
 ![A typed idea becomes a company plan, a money question and a product site](docs/shots/demo.gif)
 
+## Install (no setup)
+
+1. Download one file from [the latest release](https://github.com/Akshat-Agrawal18/openpolsia/releases/latest): **[Windows](https://github.com/Akshat-Agrawal18/openpolsia/releases/latest/download/OpenPolsia-Setup.exe)** · **[Mac (Apple chip)](https://github.com/Akshat-Agrawal18/openpolsia/releases/latest/download/OpenPolsia-mac-apple-silicon.dmg)** · [Mac (Intel)](https://github.com/Akshat-Agrawal18/openpolsia/releases/latest/download/OpenPolsia-mac-intel.dmg) · [Linux](https://github.com/Akshat-Agrawal18/openpolsia/releases/latest/download/OpenPolsia-linux.deb)
+2. Double-click it. On a Mac, drag OpenPolsia to Applications.
+3. Open **OpenPolsia**. Your web browser shows it. Type your idea.
+
+The first time, your computer may warn you because the app has no paid certificate. Windows: **More info**, then **Run anyway**. Mac: **System Settings → Privacy & Security → Open Anyway**. It starts in a free offline demo; add a model key on the screen for real work.
+
+## Run from the code
+
 Try it without an API key (Node 22.18+ and git):
 
 ```sh

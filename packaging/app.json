@@ -1,0 +1,12 @@
+{
+  "name": "OpenPolsia",
+  "file": "OpenPolsia",
+  "id": "openpolsia",
+  "summary": "Local AI agent company that asks before it spends money",
+  "port": 4319,
+  "title": "<title>OpenPolsia</title>",
+  "npm": false,
+  "dataEnv": ["OPENPOLSIA_HOME"],
+  "assets": ["/", "/assets/app.js", "/assets/styles.css"],
+  "include": ["src", "scripts", "package.json", ".env.example", "LICENSE", "README.md", "packaging/launch.mjs"]
+}
