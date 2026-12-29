@@ -27,7 +27,7 @@ if (!existsSync(path.join(root, '.env'))) {
   const example = path.join(root, '.env.example');
   if (existsSync(example)) {
     console.log('[openpolsia] No .env found. Copying .env.example to .env.');
-    console.log('[openpolsia] Add DEEPSEEK_API_KEY there for real model calls (or run with LLM_MODE=mock).');
+    console.log('[openpolsia] Set LLM_PROVIDER and its key there for real model calls (or run with LLM_MODE=mock).');
     try {
       const { copyFileSync } = await import('node:fs');
       copyFileSync(example, path.join(root, '.env'));

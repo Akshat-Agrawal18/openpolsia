@@ -10,7 +10,7 @@ import {
   isQuietMinute,
   nextAllowedMinuteDate,
 } from '../../src/core/schedule.ts';
-import { DeepSeekProvider, LlmQuietHoursError } from '../../src/core/llm.ts';
+import { HttpProvider, LlmQuietHoursError } from '../../src/core/llm.ts';
 import { runTask } from '../../src/agents/runner.ts';
 import { Orchestrator } from '../../src/core/orchestrator.ts';
 import { createRuntime } from '../../src/runtime.ts';
@@ -89,7 +89,7 @@ test('quiet hours: overnight windows wrap across midnight', () => {
 
 function testConfig(root: string) {
   const config = loadConfig(root);
-  config.llm.mode = 'deepseek';
+  config.llm.mode = 'live';
   config.llm.apiKey = 'test-key';
   config.llm.baseUrl = 'https://example.invalid';
   config.llm.quietHours = { ...parseQuietHours('00:30-04:30,05:30-10:30'), spec: '00:30-04:30,05:30-10:30' };
@@ -114,7 +114,7 @@ test('model client: never issues a request inside the window, and does outside i
   }) as unknown as typeof fetch;
 
   try {
-    const blocked = new DeepSeekProvider(config.llm, { now: () => at('2026-11-09T02:00:00Z') });
+    const blocked = new HttpProvider(config.llm, { now: () => at('2026-11-09T02:00:00Z') });
     await assert.rejects(
       () => blocked.chat({ messages: [{ role: 'user', content: 'hi' }] }),
       (error: unknown) => {
@@ -126,7 +126,7 @@ test('model client: never issues a request inside the window, and does outside i
     );
     assert.equal(calls, 0, 'no HTTP request may be made inside the window');
 
-    const open = new DeepSeekProvider(config.llm, { now: () => at('2026-11-09T12:00:00Z') });
+    const open = new HttpProvider(config.llm, { now: () => at('2026-11-09T12:00:00Z') });
     const response = await open.chat({ messages: [{ role: 'user', content: 'hi' }] });
     assert.equal(calls, 1);
     assert.equal(response.provider, 'deepseek');
@@ -152,7 +152,7 @@ test('runner: a quiet-hours block parks the task at the boundary without burning
   const claimed = runtime.queue.claim(60)!;
   assert.equal(claimed.attempts, 1);
 
-  const blockedProvider = new DeepSeekProvider(config.llm, { now: () => at('2026-11-09T02:00:00Z') });
+  const blockedProvider = new HttpProvider(config.llm, { now: () => at('2026-11-09T02:00:00Z') });
   const outcome = await runTask(claimed, {
     config: runtime.config,
     db: runtime.db,

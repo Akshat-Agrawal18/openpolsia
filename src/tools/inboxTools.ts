@@ -3,6 +3,7 @@ import { buildMimeMessage, GmailClient, GmailError } from '../integrations/gmail
 import { NotConnectedError } from '../core/integrations.ts';
 import { createHash } from 'node:crypto';
 import { optionalString, requireString, ToolInputError } from './validate.ts';
+import { rejectPlaceholders } from '../agents/style.ts';
 import { truncate } from '../core/util.ts';
 
 function gmailFor(ctx: ToolContext): GmailClient {
@@ -125,6 +126,8 @@ export function registerInboxTools(registry: ToolRegistry): void {
       if (ctx.config.guards.emailReplyOnlyInThreads && !original.threadId) {
         throw new ToolInputError('Refusing to reply: no thread id. Cold outreach is not allowed.');
       }
+
+      rejectPlaceholders(body);
 
       const subject = /^re:/i.test(original.subject) ? original.subject : 'Re: ' + original.subject;
       const raw = buildMimeMessage({

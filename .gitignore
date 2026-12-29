@@ -31,3 +31,6 @@ Thumbs.db
 
 # Screenshots produced by the demo (keep docs/shots/*, ignore ad-hoc captures)
 docs/shots/tmp/
+
+# Your own writing voice for agent emails and posts (personal, never commit)
+voice.md

@@ -1,5 +1,5 @@
 /**
- * Quiet hours: windows (UTC) in which OpenPolsia must not start a DeepSeek
+ * Quiet hours: windows (UTC) in which OpenPolsia must not start a model
  * request. Times are minute-granular and start-inclusive / end-exclusive.
  */
 
@@ -110,11 +110,16 @@ export function nextAllowedMinuteDate(windows: QuietWindow[], at: Date): Date {
 }
 
 export class QuietHours implements ModelSchedule {
-  readonly enabled: boolean;
-  readonly windows: QuietWindow[];
-  readonly spec: string;
+  enabled = false;
+  windows: QuietWindow[] = [];
+  spec = '';
 
   constructor(parsed: ParsedQuietHours & { spec?: string }) {
+    this.update(parsed);
+  }
+
+  /** Switching model provider can change the windows while the app runs. */
+  update(parsed: ParsedQuietHours & { spec?: string }): void {
     this.enabled = parsed.enabled;
     this.windows = parsed.windows;
     this.spec = parsed.spec ?? parsed.windows.map((window) => window.label).join(',');

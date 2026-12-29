@@ -3,6 +3,22 @@
 All notable changes to OpenPolsia. One section per build stage; the project
 follows a stage-gated process (see docs/plan.md).
 
+## Unreleased - Any model provider, human writing, better pages (2026-12-29)
+
+### Added
+- Any model provider: DeepSeek, OpenAI, Anthropic, Gemini, OpenRouter, Groq, Mistral, xAI, Together, Ollama, LM Studio or a custom OpenAI-compatible server. `LLM_PROVIDER` in `.env`, or `/api/llm` while running.
+- Writing rules for emails and posts, design and copy rules for product pages, least-work and short-report rules for the engineer. Each goes only to the agent that needs it.
+- Optional `voice.md` for your own writing voice.
+- Emails, posts and pages with unfilled placeholders are refused.
+
+### Changed
+- New product page design, five accent colours, plainer contact text.
+- Tool names are sent with `_` instead of `.`, which several providers require.
+- Quiet hours default to on only for DeepSeek.
+
+### Fixed
+- `npm start` without a model key crashed instead of starting the offline demo.
+
 ## 0.7.0 - Free channels and daily budget (2026-11-09)
 
 ### Removed

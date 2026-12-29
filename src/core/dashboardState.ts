@@ -111,6 +111,7 @@ export function buildState(runtime: Runtime): Record<string, unknown> {
       model: {
         mode: runtime.config.llm.mode,
         provider: runtime.provider.id,
+        model: runtime.config.llm.mode === 'live' ? runtime.config.llm.model : '',
         label: runtime.provider.label,
         status: runtime.provider.status(),
         quietHours: {

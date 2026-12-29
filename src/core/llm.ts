@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { LlmConfig } from './config.ts';
+import { findProvider } from './providers.ts';
+import { anthropicReply, anthropicRequest, learnQuirk, openaiReply, openaiRequest, type Quirks } from './protocols.ts';
 import { templateCompanyName } from './util.ts';
 import { QuietHours, describeBlock } from './schedule.ts';
 
@@ -16,6 +18,8 @@ export interface ChatMessage {
   tool_call_id?: string;
   tool_calls?: ChatToolCall[];
   name?: string;
+  /** Provider's own form of an assistant turn (see protocols.ts). Never shown or stored. */
+  raw?: unknown;
 }
 
 export interface ToolSchema {
@@ -26,6 +30,8 @@ export interface ToolSchema {
 export interface ChatRequest {
   messages: ChatMessage[];
   tools?: ToolSchema[];
+  /** 'none' keeps the tools declared (some providers require it) but forbids calling one. */
+  toolChoice?: 'none';
   temperature?: number;
   maxTokens?: number;
   model?: string;
@@ -38,6 +44,7 @@ export interface ChatResponse {
   usage: { inputTokens: number; outputTokens: number };
   model: string;
   provider: string;
+  raw?: unknown;
 }
 
 export interface ProviderStatus {
@@ -46,7 +53,7 @@ export interface ProviderStatus {
 }
 
 export interface LlmProvider {
-  readonly id: 'deepseek' | 'mock';
+  readonly id: string;
   readonly label: string;
   status(): ProviderStatus;
   chat(request: ChatRequest): Promise<ChatResponse>;
@@ -134,62 +141,59 @@ function nextUtcMidnight(now: Date): string {
   return next.toISOString();
 }
 
-const RETRYABLE_STATUS = new Set([408, 409, 425, 429, 500, 502, 503, 504]);
+const RETRYABLE_STATUS = new Set([408, 409, 425, 429, 500, 502, 503, 504, 529]);
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function endpoint(baseUrl: string): string {
-  return baseUrl.replace(/\/+$/, '') + '/chat/completions';
-}
-
 /**
- * DeepSeek over its OpenAI-compatible API. Any compatible gateway works by
- * changing LLM_BASE_URL. No SDK, no retries hidden inside a dependency: the
- * retry policy, timeout and token accounting are ours and visible here.
+ * The one network path to a model, whatever the provider. No SDK, no retries
+ * hidden inside a dependency: quiet hours, the daily token cap, the retry
+ * policy, the timeout and token accounting are ours and visible here.
  */
-export class DeepSeekProvider implements LlmProvider {
-  readonly id = 'deepseek' as const;
-  readonly label = 'DeepSeek';
+export class HttpProvider implements LlmProvider {
+  readonly id: string;
+  readonly label: string;
   private readonly config: LlmConfig;
-  private readonly schedule: QuietHours;
   private readonly now: () => Date;
+  private readonly http: typeof fetch;
   private readonly budget: TokenBudget;
+  private readonly quirks: Quirks = {};
 
-  constructor(config: LlmConfig, options: { now?: () => Date } = {}) {
+  constructor(config: LlmConfig, options: { now?: () => Date; http?: typeof fetch } = {}) {
     this.config = config;
+    this.id = config.provider;
+    this.label = findProvider(config.provider)?.label ?? config.provider;
     this.budget = new TokenBudget(config.usageFile ?? '', config.dailyTokenBudget ?? 0);
-    this.schedule = new QuietHours(config.quietHours ?? { enabled: false, windows: [] });
     this.now = options.now ?? (() => new Date());
+    this.http = options.http ?? ((input, init) => fetch(input, init));
+  }
+
+  private get schedule(): QuietHours {
+    return new QuietHours(this.config.quietHours ?? { enabled: false, windows: [] });
   }
 
   status(): ProviderStatus {
-    if (!this.config.apiKey) {
-      return {
-        ok: false,
-        detail: 'DEEPSEEK_API_KEY is not set. Copy .env.example to .env and add your key, or run LLM_MODE=mock for the offline demo.',
-      };
-    }
-    if (!/^https?:\/\//.test(this.config.baseUrl)) {
-      return { ok: false, detail: 'LLM_BASE_URL must be an http(s) URL, got: ' + this.config.baseUrl };
-    }
+    const problem = configProblem(this.config);
+    if (problem) return { ok: false, detail: problem };
     const paused = this.schedule.isBlocked(this.now())
       ? ' (paused right now by quiet hours; resumes ' + this.schedule.nextAllowedAt(this.now()).toISOString() + ')'
       : '';
     return {
       ok: true,
       detail:
-        'Configured for ' + this.config.baseUrl + ' (' + this.config.model + '); quiet hours ' +
+        this.label + ' at ' + this.config.baseUrl + ' (' + this.config.model + '); quiet hours ' +
         this.schedule.describe() + '; budget ' + this.budget.describe(this.now()) + paused,
     };
   }
 
   async chat(request: ChatRequest): Promise<ChatResponse> {
-    if (!this.config.apiKey) throw new LlmError('DEEPSEEK_API_KEY is not configured', { retryable: false });
+    const problem = configProblem(this.config);
+    if (problem) throw new LlmError(problem, { retryable: false });
 
-    // Hard backstop: no DeepSeek request may start inside the quiet window,
-    // even if a caller bypasses the scheduler.
+    // Hard backstop: no request may start inside the quiet window, even if a
+    // caller bypasses the scheduler.
     const now = this.now();
     if (this.schedule.isBlocked(now)) {
       throw new LlmQuietHoursError(
@@ -203,40 +207,42 @@ export class DeepSeekProvider implements LlmProvider {
         nextUtcMidnight(now),
       );
     }
+
+    const anthropic = findProvider(this.config.provider)?.protocol === 'anthropic';
     const model = request.model ?? this.config.model;
-    const body = {
+    const target = {
+      baseUrl: this.config.baseUrl,
+      apiKey: this.config.apiKey,
       model,
-      messages: request.messages,
-      temperature: request.temperature ?? 0.2,
-      max_tokens: request.maxTokens ?? this.config.maxOutputTokens,
-      stream: false,
-      ...(request.tools && request.tools.length > 0
-        ? { tools: request.tools, tool_choice: 'auto' }
-        : {}),
+      maxTokens: request.maxTokens ?? this.config.maxOutputTokens,
+    };
+
+    // A provider's own turn format is only handed back to the provider that wrote it,
+    // so switching models in the middle of a task stays safe.
+    const own: ChatRequest = {
+      ...request,
+      messages: request.messages.map((message) => {
+        const raw = message.raw as { from?: string; data?: unknown } | undefined;
+        return { ...message, raw: raw?.from === this.id ? raw.data : undefined };
+      }),
     };
 
     const maxAttempts = 3;
     let lastError: LlmError | null = null;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const wire = anthropic ? anthropicRequest(own, target) : openaiRequest(own, target, this.quirks);
+      const sent = JSON.stringify(wire.body);
       const timeout = AbortSignal.timeout(this.config.timeoutMs);
       const signal = request.signal ? AbortSignal.any([request.signal, timeout]) : timeout;
       let response: Response;
       try {
-        response = await fetch(endpoint(this.config.baseUrl), {
-          method: 'POST',
-          headers: {
-            'content-type': 'application/json',
-            authorization: 'Bearer ' + this.config.apiKey,
-          },
-          body: JSON.stringify(body),
-          signal,
-        });
+        response = await this.http(wire.url, { method: 'POST', headers: wire.headers, body: sent, signal });
       } catch (error) {
         const aborted = request.signal?.aborted === true;
         const message = error instanceof Error ? error.message : String(error);
         if (aborted) throw new LlmError('Model call aborted: ' + message, { retryable: false });
-        lastError = new LlmError('Network error calling the model: ' + message, { retryable: true });
+        lastError = new LlmError('Network error calling ' + this.label + ' at ' + this.config.baseUrl + ': ' + message, { retryable: true });
         if (attempt < maxAttempts) {
           await sleep(600 * 2 ** (attempt - 1) + Math.random() * 250);
           continue;
@@ -245,16 +251,17 @@ export class DeepSeekProvider implements LlmProvider {
       }
 
       if (!response.ok) {
-        const text = await response.text().catch(() => '');
+        const text = this.scrub(await response.text().catch(() => ''));
+        if (response.status === 400 && !anthropic && attempt < maxAttempts && learnQuirk(text, this.quirks)) continue;
         if (response.status === 402) {
           throw new LlmError(
-            'DeepSeek returned 402: the prepaid balance is exhausted. Top up, switch LLM_MODEL, or run LLM_MODE=mock. The company stays paused; it does not improvise.',
+            this.label + ' returned 402: the account balance is used up. Top up or pick another provider. The company stays paused; it does not improvise.',
             { status: 402, retryable: false, detail: text.slice(0, 2000) },
           );
         }
         if (response.status === 401 || response.status === 403) {
           throw new LlmError(
-            'DeepSeek rejected the API key (' + response.status + '). Check DEEPSEEK_API_KEY in .env.',
+            this.label + ' rejected the API key (' + response.status + '). Check the key for this provider.',
             { status: response.status, retryable: false, detail: text.slice(0, 2000) },
           );
         }
@@ -274,37 +281,14 @@ export class DeepSeekProvider implements LlmProvider {
         throw lastError;
       }
 
-      const payload = (await response.json()) as {
-        model?: string;
-        choices?: Array<{
-          message?: {
-            content?: string | null;
-            tool_calls?: Array<{ id?: string; function?: { name?: string; arguments?: string } }>;
-          };
-          finish_reason?: string;
-        }>;
-        usage?: { prompt_tokens?: number; completion_tokens?: number };
-      };
-
-      const choice = payload.choices?.[0];
-      if (!choice) throw new LlmError('Model returned no choices', { retryable: true, detail: JSON.stringify(payload).slice(0, 1000) });
-      const message = choice.message ?? {};
-      const toolCalls = (message.tool_calls ?? [])
-        .filter((call) => call.function?.name)
-        .map((call, index) => ({
-          id: call.id ?? 'call_' + attempt + '_' + index,
-          name: String(call.function?.name),
-          arguments: call.function?.arguments ?? '{}',
-        }));
-
-      this.budget.add(this.now(), (payload.usage?.prompt_tokens ?? 0) + (payload.usage?.completion_tokens ?? 0));
+      const payload = (await response.json()) as { model?: string };
+      const reply = anthropic ? anthropicReply(payload, request) : openaiReply(payload, request);
+      // Some local servers report no usage; estimate so the daily cap still bites.
+      const used = reply.usage.inputTokens + reply.usage.outputTokens;
+      this.budget.add(this.now(), used || Math.ceil((sent.length + (reply.content?.length ?? 0)) / 4));
       return {
-        content: message.content ?? null,
-        toolCalls,
-        usage: {
-          inputTokens: payload.usage?.prompt_tokens ?? 0,
-          outputTokens: payload.usage?.completion_tokens ?? 0,
-        },
+        ...reply,
+        raw: reply.raw === undefined ? undefined : { from: this.id, data: reply.raw },
         model: payload.model ?? model,
         provider: this.id,
       };
@@ -312,6 +296,25 @@ export class DeepSeekProvider implements LlmProvider {
 
     throw lastError ?? new LlmError('Model call failed for an unknown reason', { retryable: true });
   }
+
+  /** Error bodies reach logs and the dashboard; some providers echo the key in them. */
+  private scrub(text: string): string {
+    return this.config.apiKey ? text.split(this.config.apiKey).join('[key]') : text;
+  }
+}
+
+/** Why this configuration cannot make a call, in words an operator can act on. */
+export function configProblem(config: LlmConfig): string | null {
+  const preset = findProvider(config.provider);
+  if (!preset) return 'Unknown model provider "' + config.provider + '".';
+  if (preset.needsKey && !config.apiKey) {
+    return 'No ' + preset.label + ' key yet. Add it in the dashboard, or set ' + preset.keyEnv + ' in .env.';
+  }
+  if (!/^https?:\/\//.test(config.baseUrl)) {
+    return preset.label + ' needs a server address starting with http:// or https:// (LLM_BASE_URL).';
+  }
+  if (!config.model) return 'Pick a ' + preset.label + ' model in the dashboard, or set LLM_MODEL in .env.';
+  return null;
 }
 
 /** Test double: returns scripted responses and records every request. */
@@ -382,7 +385,7 @@ export class MockProvider implements LlmProvider {
   status(): ProviderStatus {
     return {
       ok: true,
-      detail: 'Offline mock provider: deterministic templates for tests and demos. Set LLM_MODE=deepseek for real work.',
+      detail: 'Offline mock provider: deterministic templates for tests and demos. Pick a model provider for real work.',
     };
   }
 
@@ -638,11 +641,11 @@ export class MockProvider implements LlmProvider {
     return finalAnswer(
       'blocked',
       'No offline mock path for task kind "' + (kind || 'unknown') + '"',
-      'The mock provider only knows a few task kinds. Nothing was executed. Run LLM_MODE=deepseek for real work.',
+      'The mock provider only knows a few task kinds. Nothing was executed. Pick a model provider for real work.',
     );
   }
 }
 
 export function createProvider(config: LlmConfig): LlmProvider {
-  return config.mode === 'mock' ? new MockProvider() : new DeepSeekProvider(config);
+  return config.mode === 'mock' ? new MockProvider() : new HttpProvider(config);
 }
