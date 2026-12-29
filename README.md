@@ -1,5 +1,7 @@
 # OpenPolsia
 
+Type one business idea. AI agents plan it, build a page and draft posts, and ask before spending. **[See what it does and get it](https://akshat-apps.vercel.app/openpolsia)**
+
 **A local agent company that cannot spend your money without asking. The check is code, not a prompt.**
 
 [![ci](https://github.com/Akshat-Agrawal18/openpolsia/actions/workflows/ci.yml/badge.svg)](https://github.com/Akshat-Agrawal18/openpolsia/actions/workflows/ci.yml)
