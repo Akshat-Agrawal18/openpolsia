@@ -2,42 +2,31 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
   <meta name="csrf-token" content="__CSRF_TOKEN__" />
   <title>OpenPolsia</title>
-  <link rel="stylesheet" href="/assets/styles.css" />
+  <link rel="preload" href="/assets/fonts/lexend-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="/assets/styles.css?v=2" />
 </head>
 <body>
-  <div class="shell">
-    <aside class="sidebar">
-      <div class="brand">
-        <span class="brand-mark" aria-hidden="true"></span>
-        <div>
-          <div class="brand-name">OpenPolsia</div>
-          <div class="brand-sub" id="brandSub">local company OS</div>
-        </div>
-      </div>
-      <nav id="nav" aria-label="Sections"></nav>
-      <div class="sidebar-foot">
-        <div class="company-mini" id="companyMini">No company yet</div>
-        <button class="btn ghost small" id="tickBtn" type="button" title="Run one supervisor pass now">Run tick</button>
-      </div>
-    </aside>
+  <a class="skip" href="#view">Skip to the page</a>
 
-    <main class="main">
-      <header class="topbar">
-        <div class="topbar-title">
-          <h1 id="companyTitle">OpenPolsia</h1>
-          <p id="companyMission" class="muted">Describe an idea once. The company plans, builds, markets and reports.</p>
-        </div>
-        <div class="topstats" id="topstats"></div>
-      </header>
+  <header class="top">
+    <a class="brand" href="#home">
+      <span class="brand-mark" id="brandMark" aria-hidden="true"></span>
+      <span class="brand-name" id="brandName">OpenPolsia</span>
+    </a>
+    <nav class="tabs" id="tabs" aria-label="Main"></nav>
+    <div class="top-actions" id="topActions"></div>
+  </header>
 
-      <section id="view" class="view" aria-live="polite"></section>
-    </main>
-  </div>
+  <main id="view" class="view" tabindex="-1"></main>
 
-  <div id="toast" class="toast" role="status"></div>
-  <script src="/assets/app.js"></script>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="/assets/art.js?v=2"></script>
+  <script src="/assets/brain.js?v=2"></script>
+  <script src="/assets/app.js?v=2"></script>
 </body>
 </html>

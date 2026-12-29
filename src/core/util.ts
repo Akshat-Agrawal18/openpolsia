@@ -60,6 +60,7 @@ export function extractJsonObject(text: string): string | null {
 const REDACTIONS: Array<[RegExp, string]> = [
   [/(Bearer\s+)[A-Za-z0-9._\-+/=]{12,}/g, '$1[redacted]'],
   [/(sk-[A-Za-z0-9_\-]{8,})/g, '[redacted-key]'],
+  [/(AIza[A-Za-z0-9_\-]{20,}|gsk_[A-Za-z0-9]{20,}|xai-[A-Za-z0-9]{20,})/g, '[redacted-key]'],
   [/(ya29\.[A-Za-z0-9._\-]{10,})/g, '[redacted-google-token]'],
   [/(1\/\/[A-Za-z0-9_\-]{20,})/g, '[redacted-refresh-token]'],
   [/([A-Za-z0-9_]*(?:SECRET|TOKEN|API_KEY|PASSWORD)[A-Za-z0-9_]*\s*[=:]\s*)([^\s,;"'}]{6,})/gi, '$1[redacted]'],

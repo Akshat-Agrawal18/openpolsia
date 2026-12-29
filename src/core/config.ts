@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseQuietHours, type QuietWindow } from './schedule.ts';
+import { belongsToAnother, findProvider, PROVIDERS, trimUrl } from './providers.ts';
 
 export const MIB = 1024 * 1024;
 export const GIB = 1024 * MIB;
@@ -21,10 +22,14 @@ export interface AppPaths {
   logsDir: string;
   contentDir: string;
   dashboardDir: string;
+  /** Optional, gitignored: the operator's own writing voice for emails and posts. */
+  voiceFile: string;
 }
 
 export interface LlmConfig {
-  mode: 'deepseek' | 'mock';
+  mode: 'live' | 'mock';
+  /** A preset id from providers.ts. */
+  provider: string;
   apiKey: string;
   baseUrl: string;
   model: string;
@@ -109,13 +114,9 @@ export interface ResourceBudget {
 }
 
 const DEFAULT_ENV: Record<string, string> = {
-  LLM_MODE: 'deepseek',
-  LLM_BASE_URL: 'https://api.deepseek.com',
-  LLM_MODEL: 'deepseek-flash',
   LLM_MAX_OUTPUT_TOKENS: '2048',
   LLM_DAILY_TOKEN_BUDGET: '1500000',
   LLM_TIMEOUT_MS: '120000',
-  LLM_QUIET_HOURS: '00:30-04:30,05:30-10:30',
   HOST: '127.0.0.1',
   PORT: '4319',
   RAM_CAP_PERCENT: '40',
@@ -212,6 +213,7 @@ export function resolvePaths(root: string): AppPaths {
     // Resolved from this module, so a test can use a temp root and still serve
     // the real dashboard assets.
     dashboardDir: path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dashboard'),
+    voiceFile: path.join(root, 'voice.md'),
   };
 }
 
@@ -228,29 +230,83 @@ export function ensureDirectories(paths: AppPaths): void {
   }
 }
 
+/** DeepSeek's peak-price hours. They only make sense for DeepSeek. */
+const DEEPSEEK_QUIET_HOURS = '00:30-04:30,05:30-10:30';
+
+export interface LlmChoice {
+  provider: string;
+  model?: string;
+  strategyModel?: string;
+  baseUrl?: string;
+}
+
+/** The provider named in .env. LLM_API_KEY, LLM_MODEL and LLM_BASE_URL belong to it alone. */
+export function envProvider(): string {
+  return envStr('LLM_PROVIDER', 'deepseek').toLowerCase();
+}
+
+/**
+ * Turn "which provider and model" into everything a call needs. A choice made
+ * in the dashboard wins over .env; .env only fills in for its own provider, so
+ * one provider's key or address is never sent to another.
+ */
+export function resolveLlm(
+  choice: LlmChoice,
+  savedKey = '',
+): Pick<LlmConfig, 'provider' | 'apiKey' | 'baseUrl' | 'model' | 'strategyModel' | 'quietHours'> {
+  const preset = findProvider(choice.provider);
+  if (!preset) {
+    throw new Error(
+      'Unknown model provider "' + choice.provider + '". Use one of: ' + PROVIDERS.map((p) => p.id).join(', ') + ', mock.',
+    );
+  }
+  const fromEnv = preset.id === envProvider();
+  const apiKey =
+    savedKey ||
+    (preset.keyEnv ? envStr(preset.keyEnv) : '') ||
+    (fromEnv ? envStr('LLM_API_KEY') : '');
+  const envUrl = fromEnv ? envStr('LLM_BASE_URL') : '';
+  const baseUrl = trimUrl(
+    (preset.editableBaseUrl ? choice.baseUrl : '') ||
+      (envUrl && !belongsToAnother(envUrl, preset.id) ? envUrl : '') ||
+      preset.baseUrl,
+  );
+  const model = choice.model || (fromEnv ? envStr('LLM_MODEL') : '') || preset.defaultModel;
+  const strategyModel = choice.strategyModel || (fromEnv ? envStr('LLM_MODEL_STRATEGY') : '') || model;
+
+  const custom = envStr('LLM_QUIET_HOURS');
+  const spec =
+    custom && custom !== DEEPSEEK_QUIET_HOURS ? custom : preset.id === 'deepseek' ? DEEPSEEK_QUIET_HOURS : '';
+  return {
+    provider: preset.id,
+    apiKey,
+    baseUrl,
+    model,
+    strategyModel,
+    quietHours: { ...parseQuietHours(spec), spec },
+  };
+}
+
 export function loadConfig(root = process.cwd()): AppConfig {
   loadEnvFile(root);
   for (const [key, value] of Object.entries(DEFAULT_ENV)) {
     if (process.env[key] === undefined || process.env[key] === '') process.env[key] = value;
   }
 
-  const mode = envStr('LLM_MODE', 'deepseek').toLowerCase() === 'mock' ? 'mock' : 'deepseek';
+  const provider = envProvider();
+  const mode = envStr('LLM_MODE').toLowerCase() === 'mock' || provider === 'mock' ? 'mock' : 'live';
   const logLevel = envStr('LOG_LEVEL', 'info').toLowerCase();
   const paths = resolvePaths(root);
-  const quietSpec = envStr('LLM_QUIET_HOURS', '00:30-04:30,05:30-10:30');
-  const quietParsed = parseQuietHours(quietSpec);
+  const voice = envStr('WRITING_VOICE_FILE');
+  if (voice) paths.voiceFile = path.resolve(root, voice);
 
   return {
     paths,
     llm: {
       mode,
-      apiKey: envStr('DEEPSEEK_API_KEY'),
-      baseUrl: envStr('LLM_BASE_URL', 'https://api.deepseek.com').replace(/\/+$/, ''),
-      model: envStr('LLM_MODEL', 'deepseek-flash'),
-      strategyModel: envStr('LLM_MODEL_STRATEGY', envStr('LLM_MODEL', 'deepseek-flash')),
+      ...resolveLlm({ provider: provider === 'mock' ? 'deepseek' : provider }),
       maxOutputTokens: Math.max(256, envNum('LLM_MAX_OUTPUT_TOKENS', 2048)),
       timeoutMs: Math.max(5000, envNum('LLM_TIMEOUT_MS', 120000)),
-      quietHours: { ...quietParsed, spec: quietSpec },
       dailyTokenBudget: Math.max(0, Math.round(envNum('LLM_DAILY_TOKEN_BUDGET', 1_500_000))),
       usageFile: path.join(paths.dataDir, 'llm-usage.json'),
     },

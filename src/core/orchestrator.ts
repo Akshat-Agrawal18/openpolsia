@@ -129,7 +129,7 @@ export class Orchestrator {
             type: 'llm.quiet_hours',
             message:
               describeBlock(new Date(), schedule) +
-              ' Queued work stays queued and will resume automatically; no DeepSeek request is started.',
+              ' Queued work stays queued and will resume automatically; no model request is started.',
             data: { resumesAt: schedule.nextAllowedAt().toISOString(), windows: schedule.describe() },
           });
         }

@@ -10,6 +10,7 @@ import type { RateGovernor } from '../core/rateLimit.ts';
 import { LlmQuietHoursError, type ChatMessage, type LlmProvider } from '../core/llm.ts';
 import type { ToolContext, ToolRegistry } from '../tools/registry.ts';
 import { getRole, type RoleDefinition } from './roles.ts';
+import { styleRules } from './style.ts';
 import { extractJsonObject, newId, nowIso, safeJsonParse, truncate } from '../core/util.ts';
 
 export interface RunnerDeps {
@@ -175,7 +176,10 @@ export async function runTask(task: TaskRow, deps: RunnerDeps): Promise<TaskOutc
   });
 
   const messages: ChatMessage[] = [
-    { role: 'system', content: role.systemPrompt },
+    {
+      role: 'system',
+      content: [role.systemPrompt, styleRules(role.role, task.kind, deps.config.paths.voiceFile)].filter(Boolean).join('\n\n'),
+    },
     { role: 'system', content: contextBlock(task, role, deps) },
     { role: 'user', content: 'TASK: ' + task.title + '\n\n' + task.description },
   ];
@@ -273,10 +277,12 @@ export async function runTask(task: TaskRow, deps: RunnerDeps): Promise<TaskOutc
       if (response.toolCalls.length === 0) {
         let answer = parseFinal(response.content);
         if (!answer) {
-          messages.push({ role: 'assistant', content: response.content ?? '' });
+          messages.push({ role: 'assistant', content: response.content ?? '', raw: response.raw });
           messages.push({ role: 'user', content: REPAIR_PROMPT });
           const repair = await deps.provider.chat({
             messages,
+            tools: deps.registry.schemasFor(role.role),
+            toolChoice: 'none',
             temperature: 0,
             model: role.model === 'strategy' ? deps.config.llm.strategyModel : undefined,
             signal: deps.signal,
@@ -297,6 +303,7 @@ export async function runTask(task: TaskRow, deps: RunnerDeps): Promise<TaskOutc
 
       messages.push({
         role: 'assistant',
+        raw: response.raw,
         content: response.content ?? null,
         tool_calls: response.toolCalls.map((call) => ({
           id: call.id,

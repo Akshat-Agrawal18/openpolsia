@@ -8,7 +8,8 @@ import { ApprovalStore, SpendGuard } from './core/money.ts';
 import { ResourceMonitor } from './core/resources.ts';
 import { Watchdog } from './core/watchdog.ts';
 import { Orchestrator } from './core/orchestrator.ts';
-import { createProvider, MockProvider, type LlmProvider } from './core/llm.ts';
+import type { LlmProvider } from './core/llm.ts';
+import { ModelHub } from './core/modelHub.ts';
 import { ToolRegistry } from './tools/registry.ts';
 import { registerCompanyTools } from './tools/companyTools.ts';
 import { registerSiteTools } from './tools/siteTools.ts';
@@ -41,6 +42,8 @@ export interface Runtime {
   schedule: QuietHours;
   registry: ToolRegistry;
   provider: LlmProvider;
+  /** Which model the agents use, switchable while running. */
+  models: ModelHub;
   budget: ResourceBudget;
   monitor: ResourceMonitor;
   watchdog: Watchdog;
@@ -89,11 +92,11 @@ export function createRuntime(options: RuntimeOptions = {}): Runtime {
   registerInboxTools(registry);
   registerSocialTools(registry);
 
-  // Never pretend to call a model without a key: fall back to the clearly
-  // labelled offline provider instead of failing every task with a 401.
-  const keyMissing = config.llm.mode === 'deepseek' && config.llm.apiKey.trim() === '';
-  if (keyMissing && !options.provider) config.llm.mode = 'mock';
-  const provider = options.provider ?? (keyMissing ? new MockProvider() : createProvider(config.llm));
+  // Never pretend to call a model without a key: start() falls back to the
+  // clearly labelled offline provider instead of failing every task with a 401.
+  const models = new ModelHub(config, store, schedule);
+  if (!options.provider) models.start();
+  const provider = options.provider ?? models;
 
   const orchestrator = new Orchestrator({
     config,
@@ -136,6 +139,7 @@ export function createRuntime(options: RuntimeOptions = {}): Runtime {
     schedule,
     registry,
     provider,
+    models,
     budget,
     monitor,
     watchdog,

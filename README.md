@@ -6,7 +6,7 @@
 
 Type one business idea. CEO, engineer, marketer, ops and analyst agents plan it, build a site, draft the launch posts and review the numbers. It is one Node process and one SQLite file, with zero npm dependencies. MIT licensed. Model tokens on your own API key are the one cost outside the approval gate; a daily token cap limits them.
 
-![A typed idea becomes a company plan, a task board and a product site](docs/shots/demo.gif)
+![A typed idea becomes a company plan, a money question and a product site](docs/shots/demo.gif)
 
 Try it without an API key (Node 22.18+ and git):
 
@@ -16,7 +16,7 @@ cd openpolsia
 npm run demo
 ```
 
-Open http://127.0.0.1:4319 and type an idea. The demo uses an offline mock model that fills in templates. It shows the loop, not the quality of the output; for real work, add a DeepSeek key as described in [Quick start](#quick-start-5-steps). The recording above is that demo with the waiting trimmed.
+Open http://127.0.0.1:4319 and type an idea. The demo uses an offline mock model that fills in templates. It shows the loop, not the quality of the output; for real work, add a key for any provider in [Model providers](#model-providers). The recording above is that demo with the waiting trimmed.
 
 This is an independent project, not affiliated with Polsia.ai or with [janwilmake/openpolsia](https://github.com/janwilmake/openpolsia), a hosted service that runs through Claude.
 
@@ -49,7 +49,7 @@ This is an independent project, not affiliated with Polsia.ai or with [janwilmak
 
 ## Cost-quiet hours
 
-No DeepSeek request may **start** between **00:30–04:30** and **05:30–10:30 UTC**, every day. Those windows bracket DeepSeek's peak-price periods (01:00–04:00 and 06:00–10:00 UTC), so this is a billing rule as much as a scheduling one. Change it with `LLM_QUIET_HOURS` (comma-separated `HH:MM-HH:MM` UTC; empty or `off` disables it).
+With DeepSeek (the default provider), no request may **start** between **00:30–04:30** and **05:30–10:30 UTC**, every day. Those windows bracket DeepSeek's peak-price periods (01:00–04:00 and 06:00–10:00 UTC), so this is a billing rule as much as a scheduling one. Change it with `LLM_QUIET_HOURS` (comma-separated `HH:MM-HH:MM` UTC; empty or `off` disables it).
 
 It is enforced in three layers:
 
@@ -57,7 +57,7 @@ It is enforced in three layers:
 2. **The model client refuses.** `DeepSeekProvider` checks the window before every request and throws a distinct `LlmQuietHoursError`, so no code path — manual "run now", a resume after approval, a bug — can slip a request through.
 3. **Work is parked, not failed.** A task that hits the boundary is requeued for the first allowed minute and its claim attempt is reversed, so waiting until 04:30 never consumes a retry or ends a task.
 
-The dashboard shows **"paused by clock"** with the resume time and an explanation in the feed; `doctor` prints the windows and whether they are open right now. Tasks, approvals and state are untouched and resume automatically.
+The dashboard says **"Your team is napping until ..."** with the resume time, and the diary under Grown-ups explains why; `doctor` prints the windows and whether they are open right now. Tasks, approvals and state are untouched and resume automatically.
 
 Two honest details: a request that started just before a window opened is allowed to finish, and the rule applies **every day** even though DeepSeek's peak pricing is Mon–Fri only. The offline mock provider makes no API calls, so demos and tests ignore the schedule.
 
@@ -67,34 +67,38 @@ Two honest details: a request that started just before a window opened is allowe
 2. **Create your config:**
    - Windows: `copy .env.example .env`
    - macOS/Linux: `cp .env.example .env`
-   Then add your DeepSeek key: `DEEPSEEK_API_KEY=...`.
+   Then add your DeepSeek key: `DEEPSEEK_API_KEY=...`, or leave it empty and pick a provider on the first screen of the dashboard.
    No key yet? Run `npm run demo` to explore the loop with the deterministic offline provider. It is clearly labelled in the dashboard and never pretends to reason. Before switching to a real key, delete `data/` and `workspace/` to clear the demo company.
 3. **Start everything with one command:**
    - Windows: `start.bat`
    - macOS/Linux: `make start`
    (both call `scripts/start.mjs`, which computes the RAM budget, caps the heap, lowers process priority on Windows, and restarts on crash)
-4. **Open http://127.0.0.1:4319**, type your idea, press **Start the company**.
-5. **Optional:** open **Integrations** and connect Gmail, a Facebook Page (+ Instagram) or LinkedIn with the built-in OAuth wizard, and add Bluesky / Telegram keys to `.env`. Add a `NETLIFY_AUTH_TOKEN` if you want public deploys.
+4. **Open http://127.0.0.1:4319**, pick a brain if asked, type your idea, press **Start the company**.
+5. **Optional:** open **Connect** and connect Gmail, a Facebook Page (+ Instagram) or LinkedIn with the built-in OAuth wizard, and add Bluesky / Telegram keys to `.env`. Add a `NETLIFY_AUTH_TOKEN` if you want public deploys.
 
 `npm start` is the same as `make start`. `node src/main.ts doctor` prints the budget, the model status and which integration credentials are present. `node src/main.ts run-once` runs the queue to completion headlessly.
 
 ## The dashboard
 
-| Overview | Tasks |
-| --- | --- |
-| ![Overview](docs/shots/dashboard-overview.png) | ![Tasks](docs/shots/dashboard-tasks.png) |
-| Current goal with real progress from metrics, plan, goal history, agent runs, company memory, and a live resource panel showing RSS against the budget, free RAM, CPU and why the watchdog is holding back. | A board across queued, running, awaiting approval, paused and finished, with run-now, pause and retry. |
+It is made so that a child can use it: one question per screen, big buttons, plain words, and a button that reads the screen aloud with a voice installed on the computer.
 
-| Approvals | Integrations |
+| Home | Money |
 | --- | --- |
-| ![Approvals](docs/shots/dashboard-approvals.png) | ![Integrations](docs/shots/dashboard-integrations.png) |
-| Every spending request with cost, recurring flag, reason, free alternatives, and approve/reject with an audit note. | Per-provider OAuth wizard: exact redirect URI to paste into the provider console, setup steps, scopes, caveats, connect/disconnect, and a paste flow for LinkedIn (which forbids loopback redirects). |
+| ![Home](docs/shots/dashboard-overview.png) | ![Money](docs/shots/dashboard-approvals.png) |
+| Five team members show who is working, resting or waiting for you, with one sentence that says what is happening. Then your goals and what just happened. | Each spending request with its cost, the free alternatives, and Yes or No. Yes asks once more before anything is approved. |
+
+| Connect | Grown-ups |
+| --- | --- |
+| ![Connect](docs/shots/dashboard-integrations.png) | ![Jobs](docs/shots/dashboard-tasks.png) |
+| Gmail, LinkedIn, and Facebook with Instagram. Setup steps, redirect URI, scopes and caveats sit behind "Grown-up setup". | The job list with run-now, pause and retry, the diary, the plan and team memory, memory and safety rules, and logs. |
+
+**Our work** previews your website (scripts switched off in the preview) and opens each draft. The **brain** button at the top switches AI provider while the app runs.
 
 The Engineer's output is a real page, served by the same local server at `/sites/<slug>/`:
 
 ![Generated product site](docs/shots/site-demo.png)
 
-Screenshots above were produced in `LLM_MODE=mock` so they are reproducible without spending a token; the offline badge in the header says so explicitly.
+Screenshots above were produced in `LLM_MODE=mock` so they are reproducible without spending a token; the header says "Pretend brain" to show it.
 
 ## How it works
 
@@ -125,11 +129,28 @@ Screenshots above were produced in `LLM_MODE=mock` so they are reproducible with
     docs/              rea analysis, spec, plan, decisions, integrations research, shots
     rea-base/          upstream base framework clone (not committed; see docs/decisions.md)
 
+## Model providers
+
+DeepSeek is the default. OpenAI, Anthropic, Google Gemini, OpenRouter, Groq, Mistral, xAI, Together AI, Ollama, LM Studio and any other OpenAI-compatible server work too.
+
+Set it in `.env` with `LLM_PROVIDER`, the provider's key and `LLM_MODEL`, or switch while the app runs through `POST /api/llm` (keys sent that way are encrypted under `data/secrets/` and never sent back). Only DeepSeek has a default model; for the others you pick one. The daily token cap applies to every provider, and price per token differs a lot between them. The clients are tested against recorded request shapes, not against each live service.
+
+## How agents write and design
+
+Extra prompt rules go only to the agent that needs them (`src/agents/style.ts`):
+
+- Emails and posts: plain, human writing rules. No invented facts, no claiming to be a person, and code refuses to send text that still has a placeholder such as `[Name]`.
+- Product pages: landing-page and copy rules, plus an accent colour picked to suit the subject.
+- The engineer: build as little as works, and keep reports short.
+
+To make emails and posts sound like you, put a few lines about how you write in `voice.md` next to this file (gitignored), or point `WRITING_VOICE_FILE` elsewhere.
+
+Credits: the rules are rewritten from ideas in the operator's humanize skill, Anthropic frontend-design (Apache-2.0), Elaya landing-page-design (MIT), VectorLab ux-skills (MIT), no-slop-ui (MIT), [caveman](https://github.com/JuliusBrussee/caveman) (Apache-2.0) and [ponytail](https://github.com/DietrichGebert/ponytail) (MIT).
+
 ## Integrations
 
 | Provider | State in the app | What you need | Cost |
 | --- | --- | --- | --- |
-| DeepSeek | Full client: OpenAI-compatible chat, tool calls, retries, timeouts, token accounting | `DEEPSEEK_API_KEY` and a funded balance | Pay-as-you-go, no free tier |
 | Gmail | Read, thread parse, triage (archive/read/star), threaded reply with MIME + base64url | Google Cloud project, Desktop OAuth client | Free under quotas; Testing mode expires refresh tokens weekly |
 | Facebook Page | Page feed posts via the Page token resolved at send time, optional link preview | Meta app + a Facebook Page you admin | Free |
 | Bluesky | App-password session + `createRecord` post | `BLUESKY_HANDLE`, `BLUESKY_APP_PASSWORD` | Free |
@@ -148,8 +169,10 @@ All settings live in `.env`; every one has a safe default. The important ones:
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `LLM_MODE` | `deepseek` | `deepseek` or `mock` (offline, labelled) |
-| `LLM_MODEL` / `LLM_MODEL_STRATEGY` | `deepseek-flash` | model for specialists / CEO and Analyst |
+| `LLM_PROVIDER` | `deepseek` | see [Model providers](#model-providers) |
+| `LLM_MODE` | live | `mock` forces the offline demo (labelled) |
+| `LLM_MODEL` / `LLM_MODEL_STRATEGY` | `deepseek-flash` on DeepSeek | model for specialists / CEO and Analyst |
+| `WRITING_VOICE_FILE` | `voice.md` | your writing voice for emails and posts |
 | `PORT` | `4319` | dashboard + API + OAuth callback |
 | `RAM_CAP_PERCENT` | `40` | hard ceiling on the app's RAM |
 | `FREE_RAM_RESERVE_GB` | `4` | agents pause while free RAM is below this; lower it if the watchdog stays "throttled" |
@@ -158,12 +181,12 @@ All settings live in `.env`; every one has a safe default. The important ones:
 | `MAX_AGENT_STEPS` | `8` | tool-loop step cap per task |
 | `SPEND_HARD_LIMIT_USD` | `20` | above this, a spend is refused outright, not queued |
 | `DAILY_EMAIL_SEND_CAP` / `DAILY_SOCIAL_POST_CAP` | `20` / `5` | anti-spam caps |
-| `LLM_QUIET_HOURS` | `00:30-04:30,05:30-10:30` | UTC windows in which no model request may start |
+| `LLM_QUIET_HOURS` | `00:30-04:30,05:30-10:30` on DeepSeek, off elsewhere | UTC windows in which no model request may start |
 | `REVIEW_INTERVAL_HOURS` | `12` | periodic review cadence |
 
 ## Testing
 
-    npm test            # 53 node:test cases, no network, no credentials
+    npm test            # node:test cases, no network, no credentials
     npm run test:unit
     npm run test:integration
     node src/main.ts doctor

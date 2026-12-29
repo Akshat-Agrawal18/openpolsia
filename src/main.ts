@@ -5,6 +5,7 @@ import { loadConfig, computeBudget, ensureDirectories, formatBytes, freeMemory }
 import { createRuntime, type Runtime } from './runtime.ts';
 import { QuietHours } from './core/schedule.ts';
 import { startApp } from './app.ts';
+import { configProblem } from './core/llm.ts';
 
 
 const argv = process.argv.slice(2);
@@ -22,7 +23,7 @@ const USAGE = [
   '  run-once   Run until the current queue is drained, then exit',
 ].join('\n');
 
-function banner(runtime: Runtime, url: string, usedFallback: boolean): void {
+function banner(runtime: Runtime, url: string, fallback: string | null): void {
   const budget = runtime.budget;
   const lines = [
     '',
@@ -39,9 +40,9 @@ function banner(runtime: Runtime, url: string, usedFallback: boolean): void {
   if (budget.conservative) {
     lines.push('  ! Low free RAM at startup: running in conservative mode (one agent, slower cadence).');
   }
-  if (usedFallback) {
-    lines.push('  ! No DEEPSEEK_API_KEY found: running the offline mock provider.');
-    lines.push('    Add your key to .env and restart for real planning. The dashboard labels this mode clearly.');
+  if (fallback) {
+    lines.push('  ! ' + fallback);
+    lines.push('    Running the offline demo until a model is set. The dashboard labels this mode clearly.');
     lines.push('');
   }
   lines.push('  Press Ctrl+C to stop. Nothing is sent anywhere unless an agent runs and an integration is connected.');
@@ -53,14 +54,13 @@ async function serve(): Promise<void> {
   const config = loadConfig(process.cwd());
   ensureDirectories(config.paths);
 
-  const needsFallback = config.llm.mode === 'deepseek' && config.llm.apiKey.trim() === '';
-  const runtime = createRuntime({ config }); // switches to the mock provider itself
-  if (needsFallback) {
+  const runtime = createRuntime({ config });
+  const fallback = runtime.models.fallbackReason;
+  if (fallback) {
     runtime.events.emit({
       level: 'warn',
       type: 'system.mock_fallback',
-      message:
-        'No DEEPSEEK_API_KEY configured: started with the offline mock provider. Add a key to .env and restart for real model calls.',
+      message: fallback + ' Started with the offline demo model.',
     });
   }
 
@@ -68,7 +68,7 @@ async function serve(): Promise<void> {
   // A fresh server may be able to serve a site that failed verification earlier.
   if (runtime.store.active()) runtime.store.setSetting('last_site_verify_at', null);
   runtime.orchestrator.start();
-  banner(runtime, app.url, needsFallback);
+  banner(runtime, app.url, fallback);
 
   let closing = false;
   const shutdown = async (signal: string): Promise<void> => {
@@ -109,13 +109,12 @@ function doctor(): void {
 
   checks.push({
     name: 'Model provider',
-    ok: config.llm.mode === 'mock' || config.llm.apiKey.trim() !== '',
+    ok: config.llm.mode === 'mock' || !configProblem(config.llm),
     detail:
       config.llm.mode === 'mock'
         ? 'LLM_MODE=mock (offline provider, clearly labelled in the dashboard)'
-        : config.llm.apiKey
-          ? config.llm.baseUrl + ' / ' + config.llm.model + ' (key present)'
-          : 'DEEPSEEK_API_KEY missing. Use .env, or run LLM_MODE=mock for the offline demo.',
+        : (configProblem(config.llm) ??
+          config.llm.provider + ' at ' + config.llm.baseUrl + ' / ' + config.llm.model),
   });
 
   const free = freeMemory();

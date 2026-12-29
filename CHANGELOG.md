@@ -3,6 +3,36 @@
 All notable changes to OpenPolsia. One section per build stage; the project
 follows a stage-gated process (see docs/plan.md).
 
+## Unreleased - A dashboard a child can use (2026-12-29)
+
+### Changed
+- New dashboard: Home, Money, Our work and Connect, with the job list, diary, plan, resources and logs under Grown-ups. Old `#approvals`, `#integrations` and similar links still open the right screen.
+- Saying yes to a purchase now asks once more.
+- Light and dark follow the computer. Lexend font (SIL OFL) is bundled; the dashboard still loads nothing from the internet.
+
+### Added
+- First-run "pick a brain" screen for any provider, on top of `/api/llm`.
+- Drafts can be read in the dashboard (`GET /api/content/<name>`).
+
+### Fixed
+- Text typed into the dashboard (a note, a pasted address) is no longer wiped by the two-second refresh.
+
+## Unreleased - Any model provider, human writing, better pages (2026-12-29)
+
+### Added
+- Any model provider: DeepSeek, OpenAI, Anthropic, Gemini, OpenRouter, Groq, Mistral, xAI, Together, Ollama, LM Studio or a custom OpenAI-compatible server. `LLM_PROVIDER` in `.env`, or `/api/llm` while running.
+- Writing rules for emails and posts, design and copy rules for product pages, least-work and short-report rules for the engineer. Each goes only to the agent that needs it.
+- Optional `voice.md` for your own writing voice.
+- Emails, posts and pages with unfilled placeholders are refused.
+
+### Changed
+- New product page design, five accent colours, plainer contact text.
+- Tool names are sent with `_` instead of `.`, which several providers require.
+- Quiet hours default to on only for DeepSeek.
+
+### Fixed
+- `npm start` without a model key crashed instead of starting the offline demo.
+
 ## 0.7.0 - Free channels and daily budget (2026-11-09)
 
 ### Removed

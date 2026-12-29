@@ -4,7 +4,8 @@ import { createHash } from 'node:crypto';
 import type { ToolDefinition, ToolRegistry, ToolResult, ToolContext } from './registry.ts';
 import { ActionLedger } from '../core/actions.ts';
 import { resolveDeployer } from '../integrations/deploy.ts';
-import { renderSiteFiles, type SiteSection } from '../integrations/siteTemplate.ts';
+import { ACCENT_NAMES, renderSiteFiles, type AccentName, type SiteSection } from '../integrations/siteTemplate.ts';
+import { rejectPlaceholders } from '../agents/style.ts';
 import { newId, nowIso, slugify } from '../core/util.ts';
 import {
   asObjectArray,
@@ -73,6 +74,7 @@ export function registerSiteTools(registry: ToolRegistry): void {
         cta: { type: 'string', description: 'Call to action label, e.g. "Get early access".' },
         ctaHref: { type: 'string', description: 'Optional link target for the CTA.' },
         theme: { type: 'string', enum: ['dark', 'light'] },
+        accent: { type: 'string', enum: [...ACCENT_NAMES], description: 'Accent colour that suits the subject.' },
         slug: { type: 'string', description: 'Optional URL slug; defaults to the company name.' },
       },
       required: ['headline', 'subheadline', 'sections', 'cta'],
@@ -91,6 +93,9 @@ export function registerSiteTools(registry: ToolRegistry): void {
         body: requireString(section, 'body', { max: 600, min: 10 }),
       }));
 
+      rejectPlaceholders(headline, subheadline, cta, ...sections.flatMap((section) => [section.heading, section.body]));
+      const accent = optionalString(rawArgs, 'accent', 20) as AccentName | undefined;
+
       const slug = siteSlug(rawArgs, ctx);
       const dir = siteDirectory(ctx, slug);
       const rendered = renderSiteFiles({
@@ -101,6 +106,7 @@ export function registerSiteTools(registry: ToolRegistry): void {
         cta,
         ctaHref: ctaHref ?? undefined,
         theme,
+        accent,
       });
       fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(path.join(dir, 'index.html'), rendered.html, 'utf8');

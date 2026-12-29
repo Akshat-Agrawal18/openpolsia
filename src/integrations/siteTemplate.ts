@@ -11,6 +11,26 @@ export interface SiteSpec {
   cta: string;
   ctaHref?: string;
   theme?: 'dark' | 'light';
+  accent?: AccentName;
+}
+
+/** Each pair is [on light, on dark]; all clear 4.5:1 against their page and button text. */
+const ACCENTS = {
+  ocean: ['#1d4ed8', '#8ab4ff'],
+  pine: ['#13704a', '#6fd6a3'],
+  plum: ['#7a2e8e', '#d9a0ea'],
+  ember: ['#a83c0c', '#ff9d6c'],
+  rose: ['#b4235a', '#ff93b4'],
+} as const;
+
+export type AccentName = keyof typeof ACCENTS;
+export const ACCENT_NAMES = Object.keys(ACCENTS) as AccentName[];
+
+/** Without a pick, different companies still get different colours, the same one every rebuild. */
+function accentFor(spec: SiteSpec): AccentName {
+  if (spec.accent && Object.hasOwn(ACCENTS, spec.accent)) return spec.accent;
+  const sum = [...spec.companyName].reduce((total, char) => total + (char.codePointAt(0) ?? 0), 0);
+  return ACCENT_NAMES[sum % ACCENT_NAMES.length];
 }
 
 function escapeHtml(text: string): string {
@@ -60,7 +80,6 @@ export function renderSiteFiles(spec: SiteSpec): { html: string; css: string } {
     '  </header>',
     '  <main>',
     '    <section class="hero">',
-    '      <p class="eyebrow">' + escapeHtml(spec.companyName) + '</p>',
     '      <h1>' + escapeHtml(spec.headline) + '</h1>',
     '      <p class="lede">' + escapeHtml(spec.subheadline) + '</p>',
     '      <a class="button" href="' + href + '">' + escapeHtml(spec.cta) + '</a>',
@@ -70,8 +89,7 @@ export function renderSiteFiles(spec: SiteSpec): { html: string; css: string } {
     '    </section>',
     '    <section id="contact" class="contact">',
     '      <h2>' + escapeHtml(spec.cta) + '</h2>',
-    '      <p>Reply to our launch post, or write to the team with the contact address on the launch announcement. ' +
-      'This page is self-contained and makes no third-party requests.</p>',
+    '      <p>Reply to our launch post to get in touch.</p>',
     '    </section>',
     '  </main>',
     '  <footer class="foot">',
@@ -83,62 +101,74 @@ export function renderSiteFiles(spec: SiteSpec): { html: string; css: string } {
     '',
   ].join('\n');
 
-  const css = CSS.replace('__THEME__', dark ? 'dark' : 'light');
+  const colour = ACCENTS[accentFor(spec)][dark ? 1 : 0];
+  const css = CSS + ':root[data-theme="' + (dark ? 'dark' : 'light') + '"] { --accent: ' + colour + '; }\n';
   return { html, css };
 }
 
 const CSS = `:root[data-theme="dark"] {
-  --bg: #080b10; --panel: #0f151d; --line: #1d2733; --text: #eaf0f7;
-  --muted: #97a6b8; --accent: #6ea8ff; --accent-text: #04101f;
+  color-scheme: dark;
+  --bg: #131416; --panel: #1c1e22; --line: #2e3137; --text: #f0f1f3;
+  --muted: #a9b0ba; --accent-text: #111214;
 }
 :root[data-theme="light"] {
-  --bg: #f6f8fb; --panel: #ffffff; --line: #dde4ee; --text: #101821;
-  --muted: #52627a; --accent: #1f6bff; --accent-text: #ffffff;
+  color-scheme: light;
+  --bg: #ffffff; --panel: #f4f5f7; --line: #e1e4e9; --text: #15171a;
+  --muted: #535b66; --accent-text: #ffffff;
 }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
 body {
   margin: 0; background: var(--bg); color: var(--text);
-  font: 16px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: 1rem/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
+  overflow-wrap: break-word;
 }
+.nav, main, .foot { max-width: 64rem; margin: 0 auto; padding-left: 24px; padding-right: 24px; }
 .nav {
-  display: flex; align-items: center; justify-content: space-between;
-  max-width: 1040px; margin: 0 auto; padding: 22px 24px;
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding-top: 24px; padding-bottom: 24px;
 }
-.mark { font-weight: 700; letter-spacing: -0.02em; }
-.nav-cta { color: var(--muted); text-decoration: none; font-size: 14px; }
-.nav-cta:hover { color: var(--text); }
-main { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
-.hero { padding: 72px 0 56px; max-width: 780px; }
-.eyebrow {
-  margin: 0 0 14px; color: var(--accent); font-size: 12px; font-weight: 700;
-  letter-spacing: .14em; text-transform: uppercase;
+.mark { font-weight: 600; font-size: 1.125rem; }
+.nav-cta {
+  color: var(--text); text-decoration: none; font-size: .875rem; font-weight: 500;
+  padding: 8px 16px; border: 1px solid var(--line); border-radius: 8px;
 }
-h1 { margin: 0 0 18px; font-size: clamp(34px, 6vw, 58px); line-height: 1.05; letter-spacing: -0.035em; }
-.lede { margin: 0 0 28px; font-size: clamp(17px, 2.2vw, 21px); color: var(--muted); max-width: 620px; }
+.nav-cta:hover { border-color: var(--accent); }
+.hero { padding: 80px 0 96px; }
+h1 {
+  margin: 0 0 24px; max-width: 18ch;
+  font-size: clamp(2.25rem, 1.3rem + 4vw, 4rem); font-weight: 600;
+  line-height: 1.1; letter-spacing: -0.02em; text-wrap: balance;
+}
+h2 { font-weight: 600; line-height: 1.3; text-wrap: balance; }
+p { text-wrap: pretty; }
+.lede { margin: 0 0 40px; max-width: 56ch; font-size: 1.25rem; color: var(--muted); }
 .button {
-  display: inline-block; padding: 13px 22px; border-radius: 10px;
-  background: var(--accent); color: var(--accent-text); font-weight: 650;
-  text-decoration: none; border: 1px solid transparent;
+  display: inline-block; padding: 16px 24px; border-radius: 8px;
+  background: var(--accent); color: var(--accent-text); font-weight: 600;
+  text-decoration: none;
 }
 .button:hover { filter: brightness(1.08); }
-.points {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 16px; padding: 12px 0 56px;
+a:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.points { border-top: 1px solid var(--line); }
+.point {
+  display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 8px 48px;
+  padding: 48px 0; border-bottom: 1px solid var(--line);
 }
-.point { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
-.point h2 { margin: 0 0 8px; font-size: 16px; letter-spacing: -0.01em; }
-.point p { margin: 0; color: var(--muted); font-size: 14.5px; }
-.contact {
-  border-top: 1px solid var(--line); padding: 44px 0 64px; max-width: 720px;
-}
-.contact h2 { margin: 0 0 10px; font-size: 24px; letter-spacing: -0.02em; }
+.point h2 { margin: 0; font-size: 1.5rem; }
+.point p { margin: 0; max-width: 62ch; color: var(--muted); font-size: 1.0625rem; }
+.contact { margin: 96px 0; padding: 48px; background: var(--panel); border-radius: 16px; }
+.contact h2 { margin: 0 0 8px; font-size: 1.5rem; }
 .contact p { margin: 0; color: var(--muted); }
 .foot {
-  display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap;
-  max-width: 1040px; margin: 0 auto; padding: 22px 24px 40px;
-  border-top: 1px solid var(--line); color: var(--muted); font-size: 13px;
+  display: flex; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap;
+  padding-top: 24px; padding-bottom: 40px; color: var(--muted); font-size: .875rem;
 }
-@media (max-width: 600px) { .hero { padding: 48px 0 40px; } }
+@media (max-width: 640px) {
+  .hero { padding: 40px 0 56px; }
+  .point { grid-template-columns: minmax(0, 1fr); padding: 32px 0; }
+  .contact { margin: 56px 0; padding: 32px 24px; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 `;

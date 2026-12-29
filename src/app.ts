@@ -4,6 +4,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { Runtime } from './runtime.ts';
 import { buildState } from './core/dashboardState.ts';
+import { LlmSettingsError } from './core/modelHub.ts';
 import { nowIso, safeJsonParse } from './core/util.ts';
 
 export interface AppHandle {
@@ -227,6 +228,18 @@ export async function startApp(
       return;
     }
 
+    // A draft the agents wrote, so it can be read in the dashboard. Plain file names only.
+    if (method === 'GET' && pathname.startsWith('/api/content/')) {
+      const name = pathname.slice('/api/content/'.length);
+      const file = path.join(runtime.config.paths.contentDir, name);
+      if (!/^[A-Za-z0-9_-][A-Za-z0-9._-]*\.md$/.test(name) || !fs.existsSync(file)) {
+        sendJson(res, 404, { error: 'not_found', message: 'Draft not found.' });
+        return;
+      }
+      sendJson(res, 200, { name, text: fs.readFileSync(file, 'utf8') });
+      return;
+    }
+
     if (method === 'GET' && pathname === '/api/logs') {
       const tail = Math.min(2000, Math.max(10, Number(url.searchParams.get('tail') ?? 200)));
       const file = path.join(
@@ -244,6 +257,35 @@ export async function startApp(
 
     if (method === 'GET' && pathname === '/api/integrations') {
       sendJson(res, 200, { integrations: runtime.integrations.statuses() });
+      return;
+    }
+
+    if (method === 'GET' && pathname === '/api/llm') {
+      sendJson(res, 200, runtime.models.describe());
+      return;
+    }
+
+    if (method === 'POST' && (pathname === '/api/llm' || pathname === '/api/llm/models')) {
+      const body = await readJson(req);
+      try {
+        if (pathname === '/api/llm/models') {
+          sendJson(res, 200, { models: await runtime.models.listModels(body) });
+          return;
+        }
+        runtime.models.configure(body);
+        const { current } = runtime.models.describe();
+        runtime.events.emit({
+          type: 'llm.switched',
+          message: current.ready
+            ? 'Agents now use ' + current.provider + ' (' + current.model + ').'
+            : 'Agents now use the offline demo model.',
+        });
+        void runtime.orchestrator.tick();
+        sendJson(res, 200, runtime.models.describe());
+      } catch (error) {
+        if (!(error instanceof LlmSettingsError)) throw error;
+        sendJson(res, 400, { error: 'llm_invalid', message: error.message });
+      }
       return;
     }
 

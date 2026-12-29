@@ -4,6 +4,7 @@ import { InstagramClient, LinkedInClient, SocialError, type PostResult } from '.
 import { BlueskyClient, FacebookPageClient, TelegramClient, resolveMetaPage } from '../integrations/channels.ts';
 import { NotConnectedError } from '../core/integrations.ts';
 import { optionalString, requireString, ToolInputError } from './validate.ts';
+import { rejectPlaceholders } from '../agents/style.ts';
 import { truncate } from '../core/util.ts';
 
 // Free channels only. X was removed on purpose: it bills per post.
@@ -119,6 +120,7 @@ export function registerSocialTools(registry: ToolRegistry): void {
       const text = requireString(rawArgs, 'text', { max: MAX_LENGTH[platform], min: 5 });
       const imageUrl = optionalString(rawArgs, 'imageUrl', 500);
       const link = optionalString(rawArgs, 'link', 500);
+      rejectPlaceholders(text);
 
       const status = channelStatus(ctx, platform);
       if (!status.connected) {

@@ -71,6 +71,22 @@ function cleanHeader(value: string): string {
   return value.replace(/[\r\n]+/g, ' ').trim();
 }
 
+/**
+ * Headers may only carry ASCII, so other text goes out as RFC 2047 base64
+ * encoded-words. Sent raw, accents, dashes and emoji arrive garbled.
+ */
+function encodeHeaderText(value: string): string {
+  const text = cleanHeader(value);
+  if (/^[\x20-\x7e\t]*$/.test(text)) return text;
+  const chunks = [''];
+  for (const char of text) {
+    // 39 bytes keeps each folded line within 76 characters.
+    if (Buffer.byteLength(chunks[chunks.length - 1] + char, 'utf8') > 39) chunks.push('');
+    chunks[chunks.length - 1] += char;
+  }
+  return chunks.map((chunk) => '=?UTF-8?B?' + Buffer.from(chunk, 'utf8').toString('base64') + '?=').join('\r\n ');
+}
+
 /** RFC 2822 message with proper threading headers, ready for base64url. */
 export function buildMimeMessage(input: {
   to: string;
@@ -82,7 +98,7 @@ export function buildMimeMessage(input: {
 }): string {
   const lines = [
     'To: ' + cleanHeader(input.to),
-    'Subject: ' + cleanHeader(input.subject),
+    'Subject: ' + encodeHeaderText(input.subject),
     'MIME-Version: 1.0',
     'Content-Type: text/plain; charset="UTF-8"',
     'Content-Transfer-Encoding: 8bit',

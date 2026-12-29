@@ -344,6 +344,25 @@ test('http: decisions are final, running tasks cannot be re-run, sites cannot sc
   }
 });
 
+test('http: a written draft can be read, and nothing outside the drafts folder', async () => {
+  const { runtime } = makeRuntime();
+  const app = await startApp(runtime, { port: 0 });
+  try {
+    fs.writeFileSync(path.join(runtime.config.paths.contentDir, 'launch-post.md'), '# Hello\n');
+    fs.writeFileSync(path.join(runtime.config.paths.workspaceDir, 'private.md'), 'not a draft\n');
+    let response = await fetch(app.url + '/api/content/launch-post.md');
+    assert.equal(response.status, 200);
+    assert.equal(((await response.json()) as { text: string }).text, '# Hello\n');
+    for (const name of ['missing.md', '..%2Fprivate.md', '.env', '..%5Cprivate.md']) {
+      response = await fetch(app.url + '/api/content/' + name);
+      assert.equal(response.status, 404, name);
+    }
+  } finally {
+    await app.close();
+    runtime.close();
+  }
+});
+
 test('abort: an interrupted model call requeues the task without burning an attempt', async () => {
   const { runtime } = makeRuntime();
   const company = runtime.store.create({ idea: IDEA, name: 'Abort Co', mission: IDEA });
