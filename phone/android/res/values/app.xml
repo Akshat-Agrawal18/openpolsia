@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">OpenPolsia</string>
+    <string name="product">openpolsia</string>
+    <string name="scheme">openpolsia-phone</string>
+    <integer name="port">8443</integer>
+    <color name="paper">#e9f1ff</color>
+    <color name="ink">#1a2151</color>
+    <color name="soft">#4a5485</color>
+    <color name="accent">#2a50d8</color>
+    <color name="link">#2a50d8</color>
+    <color name="card">#ffffff</color>
+</resources>

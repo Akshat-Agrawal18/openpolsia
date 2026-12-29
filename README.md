@@ -114,6 +114,10 @@ The Engineer's output is a real page, served by the same local server at `/sites
 
 Screenshots above were produced in `LLM_MODE=mock` so they are reproducible without spending a token; the header says "Pretend brain" to show it.
 
+## Use it from your phone
+
+There is an Android app. Everything keeps running on your laptop, and the phone reaches it over your own private Tailscale network. [How to set it up](phone/README.md).
+
 ## How it works
 
     idea ──► CEO plan ──► goals ──► decomposition ──► specialist tasks
