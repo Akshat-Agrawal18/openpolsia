@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Hold the app icon to reach Settings. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="settings" android:enabled="true" android:icon="@drawable/ic_foreground"
+        android:shortcutShortLabel="@string/settings">
+        <intent android:action="app.phone.SETTINGS" android:targetPackage="app.openpolsia.phone" android:targetClass="app.phone.MainActivity" />
+    </shortcut>
+</shortcuts>

@@ -3,6 +3,11 @@
 All notable changes to OpenPolsia. One section per build stage; the project
 follows a stage-gated process (see docs/plan.md).
 
+## Unreleased - Use it from your phone (2026-12-29)
+
+### Added
+- `phone/`: an Android app and a small link that lets it reach this computer over Tailscale. One scan to pair, nothing public, no change to the dashboard's own server.
+
 ## Unreleased - A dashboard a child can use (2026-12-29)
 
 ### Changed

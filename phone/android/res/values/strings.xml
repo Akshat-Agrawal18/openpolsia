@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="welcome">Connect your laptop</string>
+    <string name="welcome_text">Three small steps, once.</string>
+    <string name="step_1">On your laptop, open the phone folder and double-click start</string>
+    <string name="step_2">Turn Tailscale on here, with the same account</string>
+    <string name="step_3">Scan the square on your laptop with this camera</string>
+    <string name="count_me">Count me: once a day this app sends a random number so its maker can count users. Nothing else. To change this later, hold the app icon and choose Settings.</string>
+    <string name="settings">Settings</string>
+    <string name="done">Done</string>
+    <string name="disconnect">Disconnect this phone</string>
+    <string name="count_url" translatable="false">https://vqpaedwnplaidxbchcww.supabase.co/functions/v1/track</string>
+    <string name="paired">Connected. Your phone is ready.</string>
+    <string name="open_tailscale">Open Tailscale</string>
+    <string name="type_instead">Type it instead</string>
+    <string name="type_title">Type it in</string>
+    <string name="type_text">Both are on your laptop, under the square.</string>
+    <string name="address_hint">Laptop address (ends in ts.net)</string>
+    <string name="code_hint">Code</string>
+    <string name="connect">Connect</string>
+    <string name="back">Back</string>
+    <string name="confirm_title">Connect to this laptop?</string>
+    <string name="confirm_text">%1$s\n\nSay yes only if you just scanned your own laptop.</string>
+    <string name="connecting">Connecting</string>
+    <string name="connecting_text">The first time can take half a minute.</string>
+    <string name="no_laptop">Can\'t reach your laptop</string>
+    <string name="no_laptop_text">Check it is on and awake, the phone link window is open, and Tailscale is on here.</string>
+    <string name="not_running">Not running yet</string>
+    <string name="not_running_text">%1$s is still starting on your laptop, or it was closed.</string>
+    <string name="try_again">Try again</string>
+    <string name="removed">This phone was disconnected</string>
+    <string name="removed_text">Connect it again from your laptop.</string>
+    <string name="connect_again">Connect again</string>
+    <string name="bad_link">That link did not work. Scan the square on your laptop again.</string>
+    <string name="bad_typed">Check the address and the 8-letter code.</string>
+    <string name="no_reach">Can\'t reach your laptop. Is Tailscale on, and the phone link window open?</string>
+    <string name="no_app">No app on this phone can open that.</string>
+</resources>
