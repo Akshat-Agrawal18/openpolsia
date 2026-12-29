@@ -440,3 +440,31 @@ test('http: a paused task whose run has not finished cannot be started a second 
     runtime.close();
   }
 });
+
+test('http: the address a provider sends the browser back to connects the account', async () => {
+  const realFetch = globalThis.fetch;
+  // Stands in for Google. The runtime takes this reference when it is built.
+  globalThis.fetch = (async (input, init) => {
+    const url = String(input);
+    if (url.startsWith('https://oauth2.googleapis.com/token')) {
+      return Response.json({ access_token: 'at', refresh_token: 'rt', expires_in: 3600 });
+    }
+    if (url.includes('/userinfo')) return Response.json({ email: 'me@example.com', sub: '1' });
+    return realFetch(input, init);
+  }) as typeof fetch;
+  const { runtime } = makeRuntime();
+  runtime.config.integrations.google = { clientId: 'id', clientSecret: 'secret' };
+  const app = await startApp(runtime, { port: 0 });
+  try {
+    const sent = new URL(runtime.integrations.start('google').url).searchParams;
+    const back = sent.get('redirect_uri') + '?code=abc&state=' + sent.get('state');
+    const response = await realFetch(back);
+    assert.equal(response.status, 200);
+    assert.match(await response.text(), /me@example\.com/);
+    assert.equal(runtime.integrations.status('google').connected, true);
+  } finally {
+    globalThis.fetch = realFetch;
+    await app.close();
+    runtime.close();
+  }
+});
