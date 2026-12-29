@@ -39,7 +39,6 @@ export class EventLog {
   private readonly paths: AppPaths;
   private readonly minLevel: EventLevel;
   private readonly maxLogBytes = 8 * 1024 * 1024;
-  private warnedAboutSize = false;
 
   constructor(db: Db, paths: AppPaths, minLevel: EventLevel = 'info') {
     this.db = db;
@@ -77,9 +76,8 @@ export class EventLog {
     try {
       fs.mkdirSync(this.paths.logsDir, { recursive: true });
       const file = path.join(this.paths.logsDir, 'app-' + nowIso().slice(0, 10) + '.log');
-      if (!this.warnedAboutSize && fs.existsSync(file) && fs.statSync(file).size > this.maxLogBytes) {
+      if (fs.existsSync(file) && fs.statSync(file).size > this.maxLogBytes) {
         fs.renameSync(file, file + '.1');
-        this.warnedAboutSize = true;
       }
       fs.appendFileSync(file, JSON.stringify(entry) + '\n', 'utf8');
     } catch {

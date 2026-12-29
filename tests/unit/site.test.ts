@@ -210,3 +210,14 @@ test('netlify deployer sends the documented create-site then zip-deploy flow', a
     await new Promise<void>((resolve) => fake.close(() => resolve()));
   }
 });
+
+test('site.build neutralises a hostile ctaHref', async () => {
+  const runtime = makeRuntime();
+  for (const ctaHref of ['"><script>alert(1)</script>', 'javascript:alert(1)']) {
+    const result = await runtime.registry.invoke('site.build', { ...BUILD_ARGS, ctaHref }, context(runtime, 'engineer'));
+    assert.equal(result.ok, true);
+    const html = fs.readFileSync(path.join((result.data as { path: string }).path, 'index.html'), 'utf8');
+    assert.doesNotMatch(html, /<script|href="javascript:/);
+  }
+  runtime.close();
+});

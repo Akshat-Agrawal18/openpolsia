@@ -191,6 +191,13 @@ export class SpendGuard {
           'Approval is for "' + approval.kind + '", not "' + intent.kind + '"; a new request is required.',
         );
       }
+      // What the operator read is what gets bought: any rewording fails closed.
+      if (intent.title !== approval.title || intent.description !== approval.description) {
+        return this.refuse(intent, 'Approval is for "' + approval.title + '" with a different title or description; a new request is required.');
+      }
+      if ((intent.costCurrency || 'USD') !== approval.cost_currency || (intent.recurring && !approval.recurring)) {
+        return this.refuse(intent, 'Approval does not cover this currency or a recurring charge; a new request is required.');
+      }
       if (intent.costAmount > approval.cost_amount + 0.001) {
         return this.refuse(
           intent,

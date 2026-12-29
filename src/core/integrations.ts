@@ -2,7 +2,7 @@ import type { AppConfig } from './config.ts';
 import type { Db } from './db.ts';
 import type { EventLog } from './events.ts';
 import { TokenStore, type StoredToken } from '../integrations/tokenStore.ts';
-import { PROVIDERS, providerById, type ProviderDefinition, type ProviderId } from '../integrations/providers.ts';
+import { PROVIDERS, type ProviderDefinition, type ProviderId } from '../integrations/providers.ts';
 import {
   buildAuthorizeUrl,
   createPkcePair,
@@ -288,6 +288,10 @@ export class IntegrationManager {
       refreshToken: record.refreshToken,
       http: this.http,
     });
+    // Disconnected or reconnected while we waited: never write the old grant back.
+    const current = this.tokens.get(record.provider);
+    if (!current) throw new NotConnectedError(record.provider, definition.label + ' was disconnected.');
+    if (current !== record) return current;
     const updated: StoredToken = {
       ...record,
       accessToken: refreshed.accessToken,
@@ -322,9 +326,5 @@ export class IntegrationManager {
       throw new NotConnectedError(id, PROVIDERS[id].label + ' is not connected.');
     }
     return this.ensureFresh(record);
-  }
-
-  definition(id: string): ProviderDefinition | null {
-    return providerById(id);
   }
 }

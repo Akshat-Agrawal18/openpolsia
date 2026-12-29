@@ -11,6 +11,7 @@ function makeRuntime() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'polsia-scale-'));
   const config = loadConfig(root);
   config.llm.mode = 'mock';
+  config.llm.quietHours.enabled = false; // results must not depend on the time of day
   config.watchdog.reserveBytes = 1;
   config.watchdog.cpuPausePercent = 100;
   const runtime = createRuntime({ config });

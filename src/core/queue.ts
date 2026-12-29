@@ -167,6 +167,8 @@ export class TaskQueue {
   fail(taskId: string, error: string, options: { retryable?: boolean } = {}): TaskStatus {
     const task = this.get(taskId);
     if (!task) return 'failed';
+    // An operator pause or cancel made mid-run wins over the run's outcome.
+    if (task.status === 'paused' || task.status === 'cancelled') return task.status;
     const retryable = options.retryable ?? true;
     const now = nowIso();
     if (retryable && task.attempts < task.max_attempts) {
@@ -211,7 +213,7 @@ export class TaskQueue {
          SET status = 'queued', next_run_at = ?, lease_until = NULL,
              attempts = CASE WHEN attempts > 0 THEN attempts - 1 ELSE 0 END,
              updated_at = ?
-         WHERE id = ?`,
+         WHERE id = ? AND status NOT IN ('paused', 'cancelled')`,
       )
       .run(untilIso, nowIso(), taskId);
   }
@@ -314,24 +316,11 @@ export class TaskQueue {
     return row.n;
   }
 
-  pendingByTask(taskId: string): TaskRow | null {
-    return this.get(taskId);
-  }
-
   /** How many tasks (of any state) reference this goal. */
   countForGoal(goalId: string): number {
     const row = this.db.prepare('SELECT COUNT(*) AS n FROM tasks WHERE goal_id = ?').get(goalId) as {
       n: number;
     };
-    return row.n;
-  }
-
-  openForGoal(goalId: string): number {
-    const row = this.db
-      .prepare(
-        'SELECT COUNT(*) AS n FROM tasks WHERE goal_id = ? AND status IN (\'queued\',\'running\',\'awaiting_approval\',\'paused\')',
-      )
-      .get(goalId) as { n: number };
     return row.n;
   }
 }

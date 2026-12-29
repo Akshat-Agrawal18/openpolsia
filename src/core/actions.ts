@@ -1,4 +1,5 @@
-import type { Db } from './db.ts';
+import { transaction, type Db } from './db.ts';
+import type { RateDecision } from './rateLimit.ts';
 import { newId, nowIso } from './util.ts';
 
 export interface ActionRow {
@@ -26,6 +27,29 @@ export class ActionLedger {
   find(dedupeKey: string): ActionRow | null {
     const row = this.db.prepare('SELECT * FROM actions WHERE dedupe_key = ?').get(dedupeKey);
     return (row as unknown as ActionRow) ?? null;
+  }
+
+  /**
+   * Claim a side effect before performing it: dedupe first, then the rate check,
+   * then a 'pending' row that counts against caps. Atomic, so concurrent agents
+   * cannot both pass. A row left by a crash stays and blocks a blind resend.
+   */
+  reserve(
+    input: { companyId: string; kind: string; dedupeKey: string },
+    check: () => RateDecision,
+  ): { existing: ActionRow } | { existing: null; rate: RateDecision } {
+    return transaction(this.db, () => {
+      const existing = this.find(input.dedupeKey);
+      if (existing) return { existing };
+      const rate = check();
+      if (rate.allowed) this.record({ ...input, status: 'pending' });
+      return { existing: null, rate };
+    });
+  }
+
+  /** Give a claim back after a failed attempt. Completed actions are never removed. */
+  release(dedupeKey: string): void {
+    this.db.prepare("DELETE FROM actions WHERE dedupe_key = ? AND status = 'pending'").run(dedupeKey);
   }
 
   record(input: {

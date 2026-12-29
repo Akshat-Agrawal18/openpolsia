@@ -4,7 +4,7 @@ import type { Db } from '../core/db.ts';
 import type { CompanyStore } from '../core/company.ts';
 import type { TaskQueue } from '../core/queue.ts';
 import type { EventLog } from '../core/events.ts';
-import type { ApprovalStore, SpendGuard, SpendIntent, SpendKind } from '../core/money.ts';
+import type { ApprovalStore, SpendGuard, SpendIntent } from '../core/money.ts';
 import type { IntegrationManager } from '../core/integrations.ts';
 import type { ActionLedger } from '../core/actions.ts';
 import type { RateGovernor } from '../core/rateLimit.ts';
@@ -108,7 +108,13 @@ export class ToolRegistry {
     }
 
     if (tool.cost === 'money') {
-      const spec = tool.spend!(rawArgs, ctx);
+      let spec: SpendSpec;
+      try {
+        spec = tool.spend!(rawArgs, ctx);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        return { ok: false, summary: 'Tool ' + name + ' failed: ' + message };
+      }
       const decision = ctx.guard.authorize(
         {
           companyId: ctx.companyId,

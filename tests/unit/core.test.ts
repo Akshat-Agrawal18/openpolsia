@@ -405,3 +405,55 @@ test('free memory: stays within the machine total', (t) => {
   t.diagnostic('freeMemory ' + Math.round(free / 1048576) + ' MB, os.freemem ' + Math.round(os.freemem() / 1048576) + ' MB');
   assert.ok(free > 0 && free <= os.totalmem());
 });
+
+test('money: an approval does not cover another currency or a recurring charge', () => {
+  const db = openDatabase(path.join(tempDir(), 'money4.db'));
+  const store = new ApprovalStore(db);
+  const guard = new SpendGuard(store, baseConfig().guards);
+  const intent = {
+    companyId: 'co', taskId: 't', agent: 'ceo', kind: 'domain' as const, title: 'Domain', description: 'd',
+    costAmount: 10, costCurrency: 'JPY', recurring: false, reason: 'why', alternatives: 'none',
+  };
+  const approval = store.request(intent);
+  store.decide(approval.id, 'approved', null);
+  const ctx = { companyId: 'co', taskId: 't', agent: 'ceo', approvalId: approval.id };
+  assert.equal(guard.authorize(ctx, { ...intent, costCurrency: 'USD' }).allowed, false);
+  assert.equal(guard.authorize(ctx, { ...intent, recurring: true }).allowed, false);
+  assert.equal(guard.authorize(ctx, intent).allowed, true);
+  db.close();
+});
+
+test('queue: a run that fails or defers cannot undo an operator pause', () => {
+  const db = openDatabase(path.join(tempDir(), 'pause.db'));
+  const company = new CompanyStore(db).create({ idea: 'idea', name: 'n', mission: 'm' });
+  const queue = new TaskQueue(db);
+  const task = queue.enqueue({ companyId: company.id, agent: 'ceo', kind: 'plan', title: 't', description: 'd' });
+  queue.claim(60);
+  queue.setStatus(task.id, 'paused');
+  queue.fail(task.id, 'boom');
+  queue.defer(task.id, new Date().toISOString());
+  assert.equal(queue.get(task.id)?.status, 'paused');
+  db.close();
+});
+
+test('money: an approval is bound to the title and description it was given for', () => {
+  const db = openDatabase(path.join(tempDir(), 'money5.db'));
+  const store = new ApprovalStore(db);
+  const guard = new SpendGuard(store, baseConfig().guards);
+  const intent = {
+    companyId: 'co', taskId: 't', agent: 'ceo', kind: 'domain' as const, title: 'Buy a.com', description: 'one year',
+    costAmount: 10, costCurrency: 'USD', recurring: false, reason: 'why', alternatives: 'none',
+  };
+  const approval = store.request(intent);
+  store.decide(approval.id, 'approved', null);
+  const ctx = { companyId: 'co', taskId: 't', agent: 'ceo', approvalId: approval.id };
+  assert.equal(guard.authorize(ctx, { ...intent, title: 'Buy b.com' }).allowed, false);
+  assert.equal(guard.authorize(ctx, { ...intent, description: 'ten years' }).allowed, false);
+  assert.equal(guard.authorize(ctx, { ...intent, reason: 'reworded' }).allowed, true, 'a normal retry redeems');
+  db.close();
+});
+
+test('dashboard: never claims spending is pre-approved', () => {
+  const script = fs.readFileSync(new URL('../../src/dashboard/app.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(script, /pre-approved/);
+});

@@ -63,6 +63,11 @@ export class Orchestrator {
     return this.dispatchCeiling;
   }
 
+  /** True while a run for this task is still going, whatever its row says. */
+  isRunning(taskId: string): boolean {
+    return this.inFlight.has(taskId);
+  }
+
   state(): {
     state: string;
     canDispatch: boolean;
@@ -191,6 +196,8 @@ export class Orchestrator {
   }
 
   private recoverLeases(): void {
+    // A slow model call can outlive its lease; work still running here is not stale.
+    for (const id of this.inFlight.keys()) this.options.queue.heartbeat(id, 180);
     const expired = this.options.queue.releaseExpiredLeases();
     for (const task of expired) {
       this.options.events.emit({

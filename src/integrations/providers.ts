@@ -144,7 +144,3 @@ export const PROVIDERS: Record<ProviderId, ProviderDefinition> = {
     },
   },
 };
-
-export function providerById(id: string): ProviderDefinition | null {
-  return (PROVIDERS as Record<string, ProviderDefinition>)[id] ?? null;
-}
