@@ -214,7 +214,7 @@ The suite covers the budget maths, watchdog hysteresis, atomic claims and lease 
 
 ## Relationship to rea
 
-This project is built on the MIT-licensed [rea](https://github.com/morluto/rea) framework, cloned into `rea-base/` and analysed in [docs/rea-analysis.md](docs/rea-analysis.md). rea is an MCP/CLI reverse-engineering tool server, so its reusable value is infrastructure discipline rather than orchestration: the `node:sqlite` access pattern, owned-process supervision with bounded output and deadlines, structured error contracts, explicit config budgets, and test-lane organisation. The business layer (agents, queue, approvals, dashboard, OAuth) is new; the decisions and what was deliberately not vendored are recorded in [docs/decisions.md](docs/decisions.md).
+While designing OpenPolsia, the MIT-licensed [rea](https://github.com/morluto/rea) framework was studied; the notes are in [docs/rea-analysis.md](docs/rea-analysis.md). rea is an MCP/CLI reverse-engineering tool server, not an agent runner. OpenPolsia borrows ideas from it on using `node:sqlite`, supervising processes with bounded output and deadlines, reporting errors, setting config limits and organising tests. It does not include or depend on rea's source files. [docs/decisions.md](docs/decisions.md) planned to adapt some of rea into `vendor/rea/`; that folder was never added to this repository. The agents, queue, approvals, dashboard and OAuth are new here.
 
 Other documents: [spec](docs/spec.md), [plan](docs/plan.md), [verified API research](docs/integrations-research.md).
 
