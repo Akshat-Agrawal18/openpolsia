@@ -474,6 +474,11 @@ test('gmail.reply: a crafted display name cannot redirect the reply', () => {
   assert.equal(plainAddress('real@y.com'), 'real@y.com');
   assert.equal(plainAddress('<evil@x.com> <real@y.com>'), '');
   assert.equal(plainAddress('"<evil@x.com> <real@y.com>'), '');
+  // Nested comments are legal; the address inside one is still not the sender.
+  assert.equal(plainAddress('(a (b) <evil@x.com>) real@y.com'), 'real@y.com');
+  // Anything left half-open is ambiguous, so no reply goes out.
+  assert.equal(plainAddress('(a \\) <evil@x.com>) real@y.com'), '');
+  assert.equal(plainAddress('"<evil@x.com> real@y.com'), '');
 });
 
 test('oauth: disconnecting during a token refresh does not restore the token', async () => {

@@ -32,7 +32,15 @@ function notConnected(error: unknown): ToolResult | null {
 
 /** The sender's address, or '' when the From header is ambiguous. Quoted names and comments never count. */
 export function plainAddress(from: string): string {
-  const bare = from.replace(/"(?:[^"\\]|\\.)*"|\([^()]*\)/g, '');
+  // Comments can nest, so strip until nothing changes.
+  let bare = from;
+  let before: string;
+  do {
+    before = bare;
+    bare = bare.replace(/"(?:[^"\\]|\\.)*"|\([^()]*\)/g, '');
+  } while (bare !== before);
+  // A quote or bracket still standing means the header is malformed.
+  if (/["()]/.test(bare)) return '';
   const angles = [...bare.matchAll(/<([^<>]*)>/g)];
   if (angles.length > 1) return '';
   const address = (angles[0]?.[1] ?? bare).trim();

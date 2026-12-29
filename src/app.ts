@@ -17,7 +17,8 @@ export interface AppHandle {
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const MAX_BODY_BYTES = 256 * 1024;
 // Sites hold model-written content on the dashboard's origin: no script may run there.
-const SITE_CSP = "default-src 'self'; script-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+// Only the dashboard itself may frame one, for its preview.
+const SITE_CSP = "default-src 'self'; script-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'self'";
 
 const CONTENT_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -426,7 +427,8 @@ export async function startApp(
         sendJson(res, 404, { error: 'not_found', message: 'Task not found.' });
         return;
       }
-      if (action !== 'pause' && task.status === 'running') {
+      // A paused task can still have its earlier run finishing.
+      if (action !== 'pause' && (task.status === 'running' || runtime.orchestrator.isRunning(id))) {
         sendJson(res, 409, { error: 'invalid_state', message: 'Task is already running.' });
         return;
       }

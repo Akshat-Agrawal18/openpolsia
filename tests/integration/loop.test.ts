@@ -337,6 +337,8 @@ test('http: decisions are final, running tasks cannot be re-run, sites cannot sc
     }
     const site = await fetch(app.url + '/sites/aa/');
     assert.match(site.headers.get('content-security-policy') ?? '', /script-src 'none'/);
+    // The dashboard previews the site in a frame of its own, so it may frame it; nobody else may.
+    assert.match(site.headers.get('content-security-policy') ?? '', /frame-ancestors 'self'/);
     assert.equal((await fetch(app.url + '/sites/aa/..%2faabb/index.html')).status, 403);
   } finally {
     await app.close();
@@ -409,4 +411,32 @@ test('money gate: malformed spend arguments are a tool error, not a task crash',
   assert.equal(result.ok, false);
   assert.match(result.summary, /finite number/);
   runtime.close();
+});
+
+test('http: a paused task whose run has not finished cannot be started a second time', async () => {
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  class SlowProvider extends MockProvider {
+    async chat(): Promise<ChatResponse> {
+      await gate;
+      return final('done', 'Finished slowly');
+    }
+  }
+  const { runtime } = makeRuntime(new SlowProvider());
+  runtime.store.create({ idea: IDEA, name: 'Twice Co', mission: IDEA });
+  const app = await startApp(runtime, { port: 0 });
+  try {
+    await runtime.orchestrator.tick();
+    const [task] = runtime.queue.list({ status: 'running' });
+    const post = (action: string) =>
+      fetch(app.url + '/api/tasks/' + task.id + '/' + action, { method: 'POST', headers: { 'x-csrf-token': app.token } });
+    assert.equal((await post('pause')).status, 200);
+    assert.equal((await post('run-now')).status, 409);
+    assert.equal(runtime.queue.get(task.id)?.status, 'paused');
+  } finally {
+    release();
+    await runtime.orchestrator.stop();
+    await app.close();
+    runtime.close();
+  }
 });
