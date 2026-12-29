@@ -257,19 +257,18 @@ Windows.
 
 ## 9. Dashboard
 
-Single page, no framework, served from `src/dashboard/`. Sections:
+Single page, no framework, served from `src/dashboard/`. Written so a child can
+use it: one question per screen, plain words, large targets.
 
-1. **Overview** — company name/mission, current goal + progress, agent activity
-   chart, resource gauge (RSS vs budget, free RAM), spend approvals pending.
-2. **Tasks** — board by status with retry/run-now/pause.
-3. **Agents** — live runs and a chronological activity feed with token cost.
-4. **Approvals** — pending money requests: cost, reason, alternatives, approve /
-   reject with note.
-5. **Integrations** — OAuth wizard for Google/X/LinkedIn/Meta, connection state,
-   deploy-provider tokens, and a "Test connection" button.
-6. **Sites** — locally hosted builds with a link, plus remote deployment status.
-7. **Logs** — filterable event stream.
-8. **Settings** — concurrency, watchdog thresholds, model, review cadence.
+1. **Home** — the five agents as characters showing who is working or waiting,
+   one status sentence, the pending money question, goals, recent happenings.
+2. **Money** — spending requests: cost, reason, alternatives, No / Yes (Yes asks
+   once more), optional note, past answers.
+3. **Our work** — site preview (sandboxed), drafts.
+4. **Connect** — OAuth wizard for Google/LinkedIn/Meta.
+5. **Brain** — pick a model provider and paste a key.
+6. **Grown-ups** — jobs with retry/run-now/pause, diary, plan and memory,
+   resources and safety rules, logs.
 
 Security posture: binds to 127.0.0.1, mutating requests require a CSRF token
 issued with the page, no secrets are ever serialised to the client (redacted at

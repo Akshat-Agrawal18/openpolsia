@@ -3,6 +3,20 @@
 All notable changes to OpenPolsia. One section per build stage; the project
 follows a stage-gated process (see docs/plan.md).
 
+## Unreleased - A dashboard a child can use (2026-12-29)
+
+### Changed
+- New dashboard: Home, Money, Our work and Connect, with the job list, diary, plan, resources and logs under Grown-ups. Old `#approvals`, `#integrations` and similar links still open the right screen.
+- Saying yes to a purchase now asks once more.
+- Light and dark follow the computer. Lexend font (SIL OFL) is bundled; the dashboard still loads nothing from the internet.
+
+### Added
+- First-run "pick a brain" screen for any provider, on top of `/api/llm`.
+- Drafts can be read in the dashboard (`GET /api/content/<name>`).
+
+### Fixed
+- Text typed into the dashboard (a note, a pasted address) is no longer wiped by the two-second refresh.
+
 ## Unreleased - Any model provider, human writing, better pages (2026-12-29)
 
 ### Added

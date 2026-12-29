@@ -225,6 +225,18 @@ export async function startApp(
       return;
     }
 
+    // A draft the agents wrote, so it can be read in the dashboard. Plain file names only.
+    if (method === 'GET' && pathname.startsWith('/api/content/')) {
+      const name = pathname.slice('/api/content/'.length);
+      const file = path.join(runtime.config.paths.contentDir, name);
+      if (!/^[A-Za-z0-9_-][A-Za-z0-9._-]*\.md$/.test(name) || !fs.existsSync(file)) {
+        sendJson(res, 404, { error: 'not_found', message: 'Draft not found.' });
+        return;
+      }
+      sendJson(res, 200, { name, text: fs.readFileSync(file, 'utf8') });
+      return;
+    }
+
     if (method === 'GET' && pathname === '/api/logs') {
       const tail = Math.min(2000, Math.max(10, Number(url.searchParams.get('tail') ?? 200)));
       const file = path.join(
