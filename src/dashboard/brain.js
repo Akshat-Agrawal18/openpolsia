@@ -22,6 +22,11 @@
     mock: 'Free. Only for trying it out',
   };
   var NAMES = { ollama: 'Ollama', lmstudio: 'LM Studio', custom: 'Another one', mock: 'Pretend brain' };
+  /* Few choices at a time: two short groups up front, everything else one tap away. */
+  var GROUPS = [
+    ['Popular', ['deepseek', 'openai', 'anthropic', 'google']],
+    ['Free, no key', ['ollama', 'lmstudio', 'mock']],
+  ];
   /* Where each company hands out keys. */
   var KEY_PAGES = {
     deepseek: 'https://platform.deepseek.com/api_keys',
@@ -194,7 +199,7 @@
     if (ctx.brain === false) return [h('h1', { text: 'I cannot check the brain.' }), h('p', { text: 'Stop OpenPolsia and start it again.' })];
     var current = ctx.brain.current || {};
     var providers = ctx.brain.providers || [];
-    var tiles = providers.map(function (info) {
+    var tile = function (info) {
       var using = info.id === 'mock' ? current.provider === 'mock' : current.ready && current.provider === info.id;
       return h('button', {
         type: 'button', class: 'tile' + (draft.provider === info.id ? ' picked' : ''),
@@ -204,15 +209,27 @@
       h('span', { class: 'tile-name', text: NAMES[info.id] || info.label }),
       h('span', { class: 'tile-hint', text: HINTS[info.id] || '' }),
       using ? h('span', { class: 'tile-using' }, icon('check', 18), 'Using now') : null);
+    };
+    var grouped = [];
+    var groups = GROUPS.map(function (group) {
+      var members = providers.filter(function (info) { return group[1].indexOf(info.id) !== -1; });
+      members.sort(function (a, b) { return group[1].indexOf(a.id) - group[1].indexOf(b.id); });
+      grouped = grouped.concat(members);
+      return members.length ? h('section', { class: 'brain-group', 'aria-label': group[0] },
+        h('h2', { text: group[0] }), h('div', { class: 'tiles' }, members.map(tile))) : null;
     });
+    var others = providers.filter(function (info) { return grouped.indexOf(info) === -1; });
+    var more = others.length ? ctx.details('brain-others', [
+      h('summary', { text: 'More brains (' + others.length + ')' }), h('div', { class: 'tiles' }, others.map(tile))]) : null;
+    // Never hide the one in use or the one just tapped.
+    if (more && others.some(function (info) { return info.id === draft.provider || (current.ready && info.id === current.provider); })) more.open = true;
     var picked = providers.filter(function (info) { return info.id === draft.provider; })[0];
     return [
       h('h1', { text: ctx.firstTime ? 'First, give your team a brain' : 'Pick a brain for your team' }),
       h('p', { class: 'lead', text: 'The brain is the AI that does the thinking. Tap one.' }),
       !ctx.firstTime && !current.ready && current.provider !== 'mock' && current.detail ? h('p', { class: 'problem', text: current.detail }) : null,
       picked ? form(picked, ctx) : null,
-      h('div', { class: 'tiles' }, tiles),
-    ];
+    ].concat(groups, more);
   }
 
   window.OP.brainScreen = screen;
