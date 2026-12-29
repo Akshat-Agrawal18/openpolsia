@@ -16,6 +16,10 @@ Type one business idea. CEO, engineer, marketer, ops and analyst agents plan it,
 
 The first time, your computer may warn you because the app has no paid certificate. Windows: **More info**, then **Run anyway**. Mac: **System Settings → Privacy & Security → Open Anyway**. It starts in a free offline demo; add a model key on the screen for real work.
 
+## Counting users
+
+Once a day this app sends a random number so its maker can count users, with the kind of computer (Windows, Mac or Linux). Nothing else: no ideas, keys, names or files. It sends nothing until you have seen the notice on the screen, and nothing in the offline demo. Turn it off under **Grown-ups → This computer**, or set `DO_NOT_TRACK=1`.
+
 ## Run from the code
 
 Try it without an API key (Node 22.18+ and git):

@@ -5,6 +5,7 @@ import { loadConfig, computeBudget, ensureDirectories, formatBytes, freeMemory }
 import { createRuntime, type Runtime } from './runtime.ts';
 import { QuietHours } from './core/schedule.ts';
 import { startApp } from './app.ts';
+import { countUser } from './core/count.ts';
 import { configProblem } from './core/llm.ts';
 
 
@@ -68,6 +69,7 @@ async function serve(): Promise<void> {
   // A fresh server may be able to serve a site that failed verification earlier.
   if (runtime.store.active()) runtime.store.setSetting('last_site_verify_at', null);
   runtime.orchestrator.start();
+  countUser(runtime.store, runtime.models.describe().current.ready);
   banner(runtime, app.url, fallback);
 
   let closing = false;

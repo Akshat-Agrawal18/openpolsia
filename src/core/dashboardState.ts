@@ -1,3 +1,4 @@
+import { countStatus } from './count.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ResourceBudget } from './config.ts';
@@ -103,6 +104,7 @@ export function buildState(runtime: Runtime): Record<string, unknown> {
     : [];
 
   return {
+    count: countStatus(runtime.store),
     app: {
       name: 'OpenPolsia',
       version: runtime.config.version,

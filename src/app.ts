@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { Runtime } from './runtime.ts';
+import { countUser, setCounting } from './core/count.ts';
 import { buildState } from './core/dashboardState.ts';
 import { LlmSettingsError } from './core/modelHub.ts';
 import { nowIso, safeJsonParse } from './core/util.ts';
@@ -296,6 +297,13 @@ export async function startApp(
       return;
     }
 
+    if (method === 'POST' && pathname === '/api/count') {
+      setCounting(runtime.store, (await readJson(req)).on === true);
+      countUser(runtime.store, runtime.models.describe().current.ready);
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
     if (method === 'GET' && pathname === '/api/llm') {
       sendJson(res, 200, runtime.models.describe());
       return;
@@ -310,6 +318,7 @@ export async function startApp(
         }
         runtime.models.configure(body);
         const { current } = runtime.models.describe();
+        countUser(runtime.store, current.ready);
         runtime.events.emit({
           type: 'llm.switched',
           message: current.ready

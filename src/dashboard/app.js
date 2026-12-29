@@ -301,6 +301,17 @@
     return { title: title, sub: sub, poses: poses, bubble: bubble, failed: failed };
   }
 
+  /* ---------- counting users ---------- */
+  var COUNT_WORDS = 'Once a day this app sends a random number so its maker can count users. Nothing else.';
+  function setCount(on) {
+    act(post('/api/count', { on: on }), on ? 'Thank you.' : 'Counting is off.');
+  }
+  function countNotice(data) {
+    if (!data.count || data.count.seen || data.count.blocked) return null;
+    return h('div', { class: 'notice' }, h('p', { text: COUNT_WORDS }),
+      h('div', { class: 'actions' }, btn('OK', function () { setCount(true); }, 'small'), btn('Turn it off', function () { setCount(false); }, 'small plain')));
+  }
+
   /* ---------- home ---------- */
   function screenHome(data) {
     if (!data.company) return screenStart(data);
@@ -714,6 +725,11 @@
           ['Emails a day', 'at most ' + settings.dailyEmailSendCap],
           ['Posts a day', 'at most ' + settings.dailySocialPostCap],
         ])),
+      data.count ? h('section', { class: 'block' },
+        h('h2', { text: 'Counting users' }),
+        h('p', { class: 'quiet', text: COUNT_WORDS }),
+        data.count.blocked ? h('p', { text: 'Off, because DO_NOT_TRACK is set on this computer.' })
+          : h('div', { class: 'actions' }, btn(data.count.on && data.count.seen ? 'On. Turn it off' : 'Off. Turn it on', function () { setCount(!(data.count.on && data.count.seen)); }))) : null,
       h('section', { class: 'block' },
         h('h2', { text: 'Brain and timing' }),
         rows([
@@ -815,7 +831,7 @@
     else if (state.route === 'work') content = screenWork(data);
     else if (state.route === 'connect') content = screenConnect(data);
     else if (state.route === 'grownups') content = screenGrownups(data);
-    else content = screenHome(data);
+    else content = screenHome(data).concat(countNotice(data));
     swap(view, content);
   }
 
