@@ -60,7 +60,10 @@ function stage(node, dest) {
   } else {
     cpSync(path.join(node, 'bin', 'node'), path.join(dest, 'node'));
     chmodSync(path.join(dest, 'node'), 0o755);
-    if (app.npm) cpSync(path.join(node, 'lib', 'node_modules', 'npm'), path.join(dest, 'node_modules', 'npm'), { recursive: true });
+    if (app.npm) {
+      cpSync(path.join(node, 'lib', 'node_modules', 'npm'), path.join(dest, 'node_modules', 'npm'), { recursive: true });
+      writeFileSync(path.join(dest, 'npm'), '#!/bin/sh\nhere="$(dirname "$0")"\nexec "$here/node" "$here/node_modules/npm/bin/npm-cli.js" "$@"\n', { mode: 0o755 });
+    }
   }
 }
 
