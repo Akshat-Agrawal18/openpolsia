@@ -90,7 +90,7 @@ AutoCloseWindow true
 Section
   RMDir /r "$INSTDIR\\app"
   SetOutPath "$INSTDIR"
-  File /r "${q(s)}/*"
+  File /r "${q(path.join(s, '*'))}"
   File "${q(path.join(here, 'icon.ico'))}"
   SetOutPath "$PROFILE"
 ${shortcut('$DESKTOP')}
