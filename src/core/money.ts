@@ -157,7 +157,12 @@ export class SpendGuard {
   }
 
   authorize(ctx: SpendContext, intent: SpendIntent): GuardDecision {
-    if (intent.costAmount > this.config.spendHardLimitUsd && intent.costAmount > 0) {
+    // NaN, text or a negative number would slip past every comparison below, and is never queued.
+    if (!Number.isFinite(intent.costAmount) || intent.costAmount < 0) {
+      return { allowed: false, approvalId: '', reason: 'Cost must be a number of zero or more.', guidance: 'State the real cost of this action.' };
+    }
+
+    if (intent.costAmount > this.config.spendHardLimitUsd) {
       return {
         allowed: false,
         approvalId: '',
@@ -181,6 +186,9 @@ export class SpendGuard {
       }
       if (approval.status !== 'approved') {
         return this.refuse(intent, 'Approval is ' + approval.status + ', not approved.');
+      }
+      if (approval.company_id !== ctx.companyId) {
+        return this.refuse(intent, 'Approval belongs to a different company.');
       }
       if (approval.task_id && ctx.taskId && approval.task_id !== ctx.taskId) {
         return this.refuse(intent, 'Approval belongs to a different task.');
